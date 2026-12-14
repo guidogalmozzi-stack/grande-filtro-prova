@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<script>window.GF_BUILD = "mwrjp5nn"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "5l57g2";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
+<script>window.GF_BUILD = "mxnia21o"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <style>html{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#0f1d29;color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -23742,8 +23742,7 @@ function hud() {
   else if (low > 0) { const left = LOW_YEARS * 12 - low; chipS.querySelector(".k").textContent = tr("Crollo tra"); $("sStable").textContent = tr("{a} a {m} m", { a: Math.floor(left / 12), m: left % 12 }); }
   else { chipS.querySelector(".k").textContent = tr("Anni stabili"); $("sStable").textContent = st.stable + " / " + st.L.years; }
   updateTicker();
-  music.setMood(phase !== "play" ? (phase === "over" ? (st.over === "vittoria" || st.over === "immortale" ? "win" : "lose") : "menu")
-    : st.comet || riskBoard(st).some((x) => x.lv >= 3) ? "crisis" : st.diffId === "super" || (st.lowM || 0) > 0 ? "tense" : "calm");
+  music.setMood(moodNow());
   for (const b of document.querySelectorAll(".speed button")) b.setAttribute("aria-pressed", String(+b.dataset.s === speed));
   const s = $("regStrip");
   if (!sel) { s.innerHTML = `<span class="stripe"></span><span class="nm">${tr("Nessuna regione")}</span><span class="st">${tr("Tocca una regione sulla mappa")}</span>`; layoutMap(); return; }
@@ -23769,10 +23768,33 @@ function renderViews() {
 }
 $("viewBtn").onclick = () => { $("views").hidden = !$("views").hidden; };
 
+/* Quale musica suona (14 dicembre 2026, 20 brani nuovi): vedi il lettore più sotto e docs/musiche-suno.md */
+let hopeOn = false, moodSt = null, moodExtra = [];
+function moodNow() {
+  if (phase === "gov" || phase === "brief") return "gov";
+  if (!st || (phase !== "play" && phase !== "over")) return "menu";
+  if (st.over) return st.over === "immortale" ? "winSpecial" : st.over === "vittoria" ? "win" : st.over === "impatto" ? "impact" : "lose";
+  if (phase !== "play") return "menu";
+  // Luna dopo lo sbarco; genetica nel Grande Filtro quando è attiva almeno una tecnica genetica
+  const ex = [];
+  if (st.moon || st.lunarCity || st.lunarArchive) ex.push("gf1-luna");
+  if (sysOn(st, "gen") && Object.keys(st.acts).some((id) => IBY[id] && IBY[id].cat === "genetica")) ex.push("gf1-genetica");
+  if (moodSt !== st) { moodSt = st; hopeOn = false; moodExtra = ex; music.setExtras(ex, null); }
+  else if (ex.length !== moodExtra.length) { const fresh = ex.find((x) => !moodExtra.includes(x)) || null; moodExtra = ex; music.setExtras(ex, fresh); }
+  if (st.comet) return "comet";
+  const top = riskBoard(st).filter((x) => x.lv >= 3)[0];
+  if (top) return "crisis-" + top.id;
+  if (st.diffId === "super" || (st.lowM || 0) > 0) return "tense";
+  // speranza sopra 60 di stabilità mondiale (scende sotto 57 per tornare alla calma: niente salti avanti e indietro)
+  const ws = worldStab(st);
+  if (ws > 60) hopeOn = true; else if (ws < 57) hopeOn = false;
+  return hopeOn ? "hope" : "calm";
+}
+
 /* ---------- menu iniziale ---------- */
 function showPhase(p) {
   phase = p;
-  if (p !== "play" && p !== "over" && typeof music !== "undefined") music.setMood("menu");
+  if (p !== "play" && p !== "over" && typeof music !== "undefined") music.setMood(moodNow());
   $("menuTitle").hidden = p !== "title";
   if (p === "title") $("crownAll").hidden = !LEVELS.filter((l) => !l.tutorial).every((l) => crowned(l.id));
   if (p === "title") { const sv = peekSave(); $("mCont").hidden = !sv; if (sv) $("mCont").textContent = tr("Continua · {y} · {d}", { y: sv.year, d: tr(DIFF[sv.diffId].name) }); }
@@ -25110,6 +25132,8 @@ function showEvent(ev) {
   if (openScreen === null) savedSpeed = speed || savedSpeed || 1;
   speed = 0;
   const E = EBY[ev.id], r = ev.r ? st.regions[ev.r] : null;
+  // grandi scoperte e cometa deviata: un breve stacco musicale, una volta sola per evento
+  if (E.good && (E.once || /^Scoperta|deviato/.test(String(E.title))) && !ev.stung) { ev.stung = true; music.stinger(); }
   if (ev.r) { sel = ev.r; pingRegion(ev.r); }
   save();
   const c = $("modalCard");
@@ -26181,8 +26205,20 @@ const music = (() => {
      claude.ai) resta il motivo generato dal codice. Ogni atmosfera ha la sua scaletta: i brani calmi si alternano a caso con
      qualche silenzio, gli altri si ripetono. Passaggi morbidi di tre secondi tra un brano e l'altro. */
   const FILES = typeof window.GF_MUSIC === "string" ? window.GF_MUSIC : null;
-  const TRACKS = { menu: ["gf1-menu"], calm: ["gf1-calma-1", "gf1-calma-2", "gf1-calma-3"], tense: ["gf1-tesa-1"], crisis: ["gf1-crisi"], win: ["gf1-vittoria"], lose: [] };
-  let mode = "menu", deck = [], live = null, gapT = null, lastName = "", started = false;
+  /* 14 dicembre 2026: 20 brani nuovi (Suno, dicembre). Governo nella scelta del governo e nella presentazione dello scenario;
+     speranza quando la stabilità del mondo supera 60; una crisi per ogni rischio (si alterna con quella generica); cometa;
+     Luna e genetica si aggiungono ai brani calmi quando ci sono (allo sbarco sulla Luna e alla prima tecnica genetica partono
+     subito); a fine partita vittoria, vittoria speciale, sconfitta o impatto della cometa, poi l'epilogo; scoperta = breve
+     stacco sopra la musica per le grandi scoperte. */
+  const TRACKS = { menu: ["gf1-menu"], gov: ["gf1-governo"],
+    calm: ["gf1-calma-1", "gf1-calma-2", "gf1-calma-3", "gf1-calma-4", "gf1-calma-5", "gf1-calma-6"], hope: ["gf1-speranza-1", "gf1-speranza-2"],
+    tense: ["gf1-tesa-1", "gf1-tesa-2", "gf1-tesa-3"], comet: ["gf1-cometa"], crisis: ["gf1-crisi"],
+    "crisis-war": ["gf1-crisi-guerra", "gf1-crisi"], "crisis-ai": ["gf1-crisi-ai", "gf1-crisi"], "crisis-bio": ["gf1-crisi-pandemia", "gf1-crisi"], "crisis-climate": ["gf1-crisi-clima", "gf1-crisi"],
+    win: ["gf1-vittoria"], winSpecial: ["gf1-vittoria-speciale"], lose: ["gf1-sconfitta"], impact: ["gf1-impatto"], epilogue: ["gf1-epilogo"] };
+  const SOFT = { calm: 1, hope: 1 }, ONCE = { win: 1, winSpecial: 1, lose: 1, impact: 1, epilogue: 1 }, STING = "gf1-scoperta";
+  // si scaricano subito solo i brani che si sentono più spesso; gli altri la prima volta che servono
+  const EARLY = ["gf1-governo", ...TRACKS.calm, ...TRACKS.hope, ...TRACKS.tense, "gf1-crisi", STING];
+  let mode = "menu", want = "menu", deck = [], live = null, gapT = null, lastName = "", started = false, extras = [], prefer = null, sting = null;
   /* Musica conservata sul telefono (4 novembre 2026): prima a ogni apertura il brano del menu si riscaricava da internet e partiva
      dopo circa 10 secondi. Ora i brani si scaricano appena si apre il gioco, si conservano (Cache Storage) e si suonano dal
      telefono: il menu parte al primo tocco (prima l'iPhone non permette l'audio). */
@@ -26199,38 +26235,63 @@ const music = (() => {
   }
   if (FILES) {
     // il brano del menu subito, poi con calma gli altri; si cancellano le versioni vecchie dei brani
-    cacheTrack("gf1-menu").then(() => setTimeout(() => Object.values(TRACKS).flat().reduce((p, n) => p.then(() => cacheTrack(n)), Promise.resolve()), 15000));
+    cacheTrack("gf1-menu").then(() => setTimeout(() => EARLY.reduce((p, n) => p.then(() => cacheTrack(n)), Promise.resolve()), 15000));
     if (typeof caches !== "undefined") caches.keys().then((ks) => ks.filter((k) => k.startsWith("gf-music-") && k !== CACHE).forEach((k) => caches.delete(k))).catch(() => {});
   }
   // due lettori sbloccati al primo tocco (sull'iPhone ogni lettore va avviato la prima volta da un tocco), poi si alternano
   function makeDeck() {
     deck = [0, 1].map(() => { const a = new Audio(); a.preload = "auto"; a.playsInline = true; const g = ctx.createGain(); g.gain.value = 0; ctx.createMediaElementSource(a).connect(g); g.connect(ctx.destination); return { a, g }; });
     for (const d of deck) { d.a.src = trackURL(TRACKS.menu[0]); const p = d.a.play(); if (p && p.then) p.then(() => { if (d !== live) d.a.pause(); }).catch(() => {}); }
+    // terzo lettore per lo stacco della scoperta, sbloccato anche lui dal primo tocco
+    sting = { a: new Audio(), g: ctx.createGain() }; sting.a.preload = "auto"; sting.a.playsInline = true; sting.g.gain.value = 0;
+    ctx.createMediaElementSource(sting.a).connect(sting.g); sting.g.connect(ctx.destination);
+    sting.a.src = trackURL(STING); { const p = sting.a.play(); if (p && p.then) p.then(() => sting.a.pause()).catch(() => {}); }
   }
   function fade(d, to, sec) { const t = ctx.currentTime; d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(d.g.gain.value, t); d.g.gain.linearRampToValueAtTime(to, t + sec); }
   function nextTrack() {
     clearTimeout(gapT); gapT = null;
     if (!ctx || !deck.length) return;
-    const list = TRACKS[mode] || [], old = live;
+    const list = SOFT[mode] ? [...TRACKS[mode], ...extras] : TRACKS[mode] || [], old = live;
     if (old) { fade(old, 0, 3); const a = old.a; setTimeout(() => { if (live !== old) a.pause(); }, 3200); }
     if (!list.length) { live = null; return; }
-    const pool = list.length > 1 ? list.filter((x) => x !== lastName) : list, name = pool[Math.floor(Math.random() * pool.length)];
+    const pool = list.length > 1 ? list.filter((x) => x !== lastName) : list;
+    const name = prefer && list.includes(prefer) ? prefer : pool[Math.floor(Math.random() * pool.length)]; prefer = null;
     const d = deck[0] === old ? deck[1] : deck[0];
     lastName = name; live = d;
     d.a.src = trackURL(name); d.a.currentTime = 0; cacheTrack(name);
     d.a.onended = () => {
       if (live !== d) return;
-      if (mode === "win") return; // la vittoria si sente una volta
-      if (mode === "calm") { live = null; gapT = setTimeout(nextTrack, 20000 + Math.random() * 40000); } else nextTrack(); // un po' di silenzio tra i brani calmi
+      if (mode === "epilogue") { live = null; return; } // a fine partita: il brano del finale, poi l'epilogo, poi silenzio
+      if (ONCE[mode]) { mode = "epilogue"; nextTrack(); return; }
+      if (SOFT[mode]) { live = null; gapT = setTimeout(nextTrack, 20000 + Math.random() * 40000); } else nextTrack(); // un po' di silenzio tra i brani calmi
     };
     // il primo brano parte subito a volume basso e sale in pochi secondi (niente silenzio, niente botto)
     if (!started) { started = true; const t = ctx.currentTime; d.g.gain.cancelScheduledValues(t); d.g.gain.setValueAtTime(0.45, t); d.g.gain.linearRampToValueAtTime(0.85, t + 3); } else fade(d, 0.85, old ? 3 : 1.5);
     const p = d.a.play(); if (p && p.catch) p.catch(() => {});
   }
   function setMode(m) {
-    if (m === mode) return; mode = m;
+    if (m === want) return;
+    const was = mode; want = mode = m;
+    tense = m === "tense" || m.startsWith("crisis") || m === "comet";
+    if (m.startsWith("crisis-")) prefer = TRACKS[m][0]; // prima la crisi di quel tipo, poi si alterna con quella generica
+    if (SOFT[was] && SOFT[m]) return; // tra calma e speranza il brano in corso finisce; il prossimo si sceglie dalla scaletta nuova
     if (FILES && ctx && on && !away) nextTrack();
-    tense = m === "tense" || m === "crisis";
+  }
+  // Luna e genetica: si aggiungono ai brani calmi; quando arrivano durante la partita (fresh) partono subito
+  function setExtras(list, fresh) {
+    extras = list.slice();
+    if (!fresh) return;
+    prefer = fresh;
+    if (SOFT[mode] && FILES && ctx && on && !away && deck.length) nextTrack();
+  }
+  // breve stacco di una scoperta: la musica si abbassa per qualche secondo
+  function stinger() {
+    if (!FILES || !ctx || !on || away || !sting) return;
+    const t = ctx.currentTime;
+    if (live) { live.g.gain.cancelScheduledValues(t); live.g.gain.setValueAtTime(live.g.gain.value, t); live.g.gain.linearRampToValueAtTime(0.3, t + 0.6); live.g.gain.setValueAtTime(0.3, t + 7); live.g.gain.linearRampToValueAtTime(0.85, t + 9); }
+    sting.a.src = trackURL(STING); sting.a.currentTime = 0;
+    sting.g.gain.cancelScheduledValues(t); sting.g.gain.setValueAtTime(0.8, t);
+    const p = sting.a.play(); if (p && p.catch) p.catch(() => {});
   }
   function play() {
     mediaSession();
@@ -26250,6 +26311,7 @@ const music = (() => {
     clearTimeout(gapT); gapT = null;
     for (const d of deck) { try { d.a.pause(); d.a.removeAttribute("src"); d.a.load(); } catch (e) {} }
     deck = []; live = null;
+    if (sting) { try { sting.a.pause(); sting.a.removeAttribute("src"); sting.a.load(); } catch (e) {} sting = null; }
     if (!ctx) return;
     const c = ctx; ctx = null; master = null; // si chiude davvero: l'iPhone libera l'audio
     try { c.close(); } catch (e) {}
@@ -26320,8 +26382,8 @@ const music = (() => {
     if (timer) { clearInterval(timer); timer = setInterval(() => pad(ctx.currentTime + 0.05), BAR() * 1000); }
   }
   // atmosfera: menu, calma, tesa, crisi (catastrofe vicina o cometa), vittoria, sconfitta
-  function setMood(m) { if (FILES) setMode(m); else setTense(m === "tense" || m === "crisis" || m === "lose"); }
-  return { start() { if (on) play(); }, leave, back, setTense, setMood };
+  function setMood(m) { if (FILES) setMode(m); else setTense(m === "tense" || m.startsWith("crisis") || m === "comet" || m === "lose" || m === "impact"); }
+  return { start() { if (on) play(); }, leave, back, setTense, setMood, setExtras, stinger };
 })();
 
 tStatic(document.body); paintLang(); document.documentElement.lang = LANG;
