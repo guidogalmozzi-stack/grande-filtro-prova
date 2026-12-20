@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<script>window.GF_BUILD = "mxnia21o"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
+<script>window.GF_BUILD = "mxw9ev1y"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <style>html{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#0f1d29;color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -25629,6 +25629,9 @@ function cloudSync() {
   else achResend();
 }
 window.gfCloudReady = cloudSync;
+// dal ponte dell'app: il negozio ha detto quali governi sono già comprati (anche dopo una reinstallazione), o ha mandato i prezzi
+window.gfStoreOwned = (list) => { if (list && list.length) setOwned([...owned(), ...list]); if (phase === "gov") renderGovs(); };
+window.gfStoreReady = () => { $("bRestore").hidden = !BR.store; if (phase === "gov") renderGovs(); };
 setTimeout(cloudSync, 0);
 function buy(pid) {
   if (!BR.store || !BR.store.buy) { toast(tr("Gli acquisti sono disponibili nell'app."), "info"); return; }
