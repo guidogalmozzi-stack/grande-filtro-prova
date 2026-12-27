@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Progetto Mech</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14202b">
+<style>
+  :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+    --panel: rgba(13, 24, 34, 0.74); --line: rgba(110, 200, 255, 0.55); --blue: #3aa0ff; --txt: #eaf6ff; --dim: #9db4c4; --green: #6dff86; --gold: #ffc531; --red: #ff5a3c; }
+  html, body { margin: 0; height: 100%; background: #0d151c; overflow: hidden; overscroll-behavior: none; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--txt); }
+  #root { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; transform-origin: 0 0; }
+  #root.rot { --sl: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-bottom, 0px); --st: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-left, 0px); }
+  #gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #hud { position: absolute; inset: 0; pointer-events: none; }
+  #hud > * { pointer-events: auto; }
+  .hidden { display: none !important; }
+  svg.i { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  svg.i .f { fill: currentColor; stroke: none; }
+
+  /* pannelli angolari semitrasparenti */
+  .panel { background: var(--panel); border: 1.5px solid var(--line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 0 14px rgba(70, 170, 255, 0.10);
+    clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px); }
+  .btn { position: relative; min-width: 48px; height: 48px; padding: 0 6px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 6px;
+    background: linear-gradient(180deg, rgba(34, 58, 78, 0.86), rgba(13, 26, 38, 0.86)); border: 1.5px solid var(--line); color: var(--txt);
+    font: 700 13px/1 inherit; letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); box-shadow: inset 0 0 12px rgba(70, 170, 255, 0.14); }
+  .btn:active, .btn.down { background: linear-gradient(180deg, rgba(58, 160, 255, 0.75), rgba(22, 80, 140, 0.85)); }
+  .btn.on { background: linear-gradient(180deg, rgba(58, 160, 255, 0.85), rgba(26, 96, 170, 0.9)); border-color: #bfe6ff; }
+  .btn.off { opacity: 0.45; }
+  .btn.gold { border-color: var(--gold); color: #fff4cf; background: linear-gradient(180deg, rgba(190, 130, 20, 0.9), rgba(110, 66, 6, 0.92)); }
+  .btn.red { border-color: var(--red); }
+
+  #minimapBox { position: absolute; left: calc(8px + var(--sl)); top: calc(8px + var(--st)); width: 136px; height: 104px; }
+  #minimap { width: 136px; height: 104px; display: block; }
+  #topbar { position: absolute; left: 50%; top: calc(6px + var(--st)); transform: translateX(-50%); height: 34px; padding: 0 16px; display: flex; align-items: center; gap: 18px;
+    font-weight: 800; font-size: 17px; letter-spacing: 0.03em; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%); border-top: none; white-space: nowrap; }
+  #topbar .gem { display: inline-block; width: 11px; height: 11px; background: var(--green); transform: rotate(45deg); margin-right: 8px; box-shadow: 0 0 8px var(--green); }
+  #topbar small { color: var(--dim); font-size: 11px; font-weight: 700; margin-left: 4px; }
+  #money.flash { color: var(--red); }
+  #topright { position: absolute; right: calc(8px + var(--sr)); top: calc(8px + var(--st)); display: flex; gap: 6px; }
+  #topright .btn { min-width: 46px; height: 46px; }
+  #leftcol { position: absolute; left: calc(8px + var(--sl)); top: calc(120px + var(--st)); display: flex; flex-direction: column; gap: 6px; }
+  #rightcol { position: absolute; right: calc(8px + var(--sr)); bottom: calc(8px + var(--sb)); display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  #buildmenu { display: flex; flex-direction: column; gap: 5px; }
+  .bbtn { width: 150px; height: 52px; justify-content: flex-start; padding: 0 8px 0 2px; text-transform: none; letter-spacing: 0; }
+  .bbtn img { width: 48px; height: 48px; flex: none; pointer-events: none; }
+  .bbtn b { display: block; font-size: 12.5px; text-align: left; }
+  .bbtn span { display: block; font-size: 12px; color: var(--green); text-align: left; margin-top: 4px; font-weight: 700; }
+  .bbtn.locked span { color: var(--dim); }
+  #buildBtn { width: 58px; height: 58px; }
+  #buildBtn svg { width: 32px; height: 32px; }
+
+  #prodbar { position: absolute; left: 50%; bottom: calc(6px + var(--sb)); transform: translateX(-50%); display: flex; gap: 6px; align-items: flex-end; }
+  .pbtn { width: 58px; height: 58px; padding: 0; overflow: visible; clip-path: none; border-radius: 3px; }
+  .pbtn img { width: 52px; height: 52px; pointer-events: none; margin-top: -6px; }
+  .pbtn .cost { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: 11px; font-weight: 800; color: var(--green); text-shadow: 0 1px 2px #000, 0 0 4px #000; text-transform: none; }
+  .pbtn .bar { position: absolute; left: 2px; right: 2px; bottom: 0; height: 4px; background: rgba(0, 0, 0, 0.5); }
+  .pbtn .bar i { display: block; height: 100%; width: 0; background: var(--gold); }
+  .pbtn .q { position: absolute; right: -7px; top: -9px; min-width: 26px; height: 26px; border-radius: 13px; background: var(--gold); color: #2a1c00; font-size: 13px; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+  .pbtn .q::after { content: "×"; font-size: 10px; margin-left: 1px; opacity: 0.7; }
+  .pbtn.off img { filter: grayscale(0.8) brightness(0.7); }
+  .pbtn.off .cost { color: #ff9c8a; }
+  #newDesign { font-size: 30px; font-weight: 300; }
+  .wtag { position: absolute; left: 3px; top: 3px; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 5px currentColor; background: currentColor; }
+
+  #selinfo { position: absolute; left: calc(8px + var(--sl)); bottom: calc(8px + var(--sb)); min-width: 150px; max-width: 250px; padding: 7px 9px; }
+  #selinfo .title { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #selinfo .sub { font-size: 11.5px; color: var(--dim); margin-top: 2px; white-space: nowrap; }
+  #selinfo .row { display: flex; gap: 5px; margin-top: 6px; }
+  #selinfo .btn { height: 44px; min-width: 44px; font-size: 11px; flex: 1; }
+  #selinfo .btn svg { width: 22px; height: 22px; }
+
+  #placebar { position: absolute; left: 50%; bottom: calc(8px + var(--sb)); transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 6px 8px 6px 14px; }
+  #placebar .msg { font-size: 13px; font-weight: 700; max-width: 230px; }
+  #placebar .msg small { display: block; font-weight: 600; color: var(--dim); margin-top: 2px; }
+  #placebar .msg.bad small { color: #ff9c8a; }
+
+  #hint { position: absolute; left: 50%; top: calc(48px + var(--st)); transform: translateX(-50%); width: min(440px, 56%); padding: 8px 10px 8px 14px; display: flex; gap: 10px; align-items: center; border-color: var(--gold); }
+  #hint p { margin: 0; font-size: 13px; line-height: 1.3; flex: 1; font-weight: 600; }
+  #hint .btn { height: 44px; min-width: 44px; font-size: 11px; }
+  #toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); padding: 7px 16px; font-size: 14px; font-weight: 800; pointer-events: none; opacity: 0; transition: opacity 0.25s; text-align: center; background: rgba(13, 24, 34, 0.8); border-radius: 3px; text-shadow: 0 1px 2px #000; }
+  #toast.show { opacity: 1; }
+  #toast.alert { color: #ffd1c7; background: rgba(120, 20, 10, 0.78); }
+  #pausebanner { position: absolute; left: 50%; top: calc(46px + var(--st)); transform: translateX(-50%); padding: 5px 16px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em; color: var(--gold); background: rgba(13, 24, 34, 0.8); border: 1px solid var(--gold); pointer-events: none; white-space: nowrap; }
+  #boxsel { position: absolute; border: 1.5px solid #dffff0; background: rgba(120, 255, 190, 0.14); pointer-events: none; }
+  .popup { position: absolute; left: 0; top: 0; font-size: 14px; font-weight: 900; color: var(--green); text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, 0.8); pointer-events: none; will-change: transform, opacity; }
+
+  /* schermate */
+  .screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(8, 16, 24, 0.35), rgba(8, 16, 24, 0.82)); }
+  .card { padding: 16px 24px 18px; text-align: center; max-width: 92%; box-sizing: border-box; }
+  h1 { margin: 0; font-size: 38px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; text-shadow: 0 0 18px rgba(58, 160, 255, 0.8), 0 2px 0 #0a2a4a; }
+  h1 span { color: var(--blue); }
+  .tag { margin: 4px 0 12px; font-size: 12.5px; color: var(--dim); letter-spacing: 0.14em; text-transform: uppercase; }
+  .lvls { display: flex; gap: 8px; justify-content: center; margin: 6px 0 12px; }
+  .lvls .btn { width: 116px; }
+  .big { height: 54px; min-width: 220px; font-size: 18px; margin: 0 auto; }
+  .how { margin: 12px auto 0; font-size: 12px; color: var(--dim); line-height: 1.45; max-width: 520px; }
+  #end h1.win { text-shadow: 0 0 18px rgba(109, 255, 134, 0.8); color: #dfffe5; }
+  #end h1.lose { text-shadow: 0 0 18px rgba(255, 90, 60, 0.8); color: #ffe1da; }
+  #stats { margin: 10px auto 14px; border-collapse: collapse; font-size: 13.5px; }
+  #stats td { padding: 3px 12px; text-align: left; } #stats td:last-child { text-align: right; font-weight: 800; }
+  #end .row { display: flex; gap: 8px; justify-content: center; }
+
+  /* officina */
+  #design { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(6, 12, 18, 0.25); }
+  #dpanel { width: min(700px, calc(100% - 24px - var(--sl) - var(--sr))); height: min(332px, calc(100% - 16px)); display: flex; background: none; border: none; box-shadow: none; clip-path: none; }
+  #dprev { width: 200px; flex: none; position: relative; border: 1.5px solid var(--line); border-right: none; box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.6); }
+  #dprev .name { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-size: 14px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+  #dprev .stats { position: absolute; left: 8px; right: 8px; bottom: 8px; font-size: 11.5px; font-weight: 700; display: flex; justify-content: space-between; text-shadow: 0 1px 3px #000; }
+  #dbody { flex: 1; min-width: 0; background: rgba(13, 24, 34, 0.93); border: 1.5px solid var(--line); padding: 8px 12px 10px; display: flex; flex-direction: column; }
+  #dbody h2 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase; }
+  .opts { display: flex; gap: 6px; margin-bottom: 8px; }
+  .opt { flex: 1; height: 52px; flex-direction: column; gap: 3px; text-transform: none; letter-spacing: 0; padding: 0 2px; min-width: 0; }
+  .opt b { font-size: 12.5px; } .opt span { font-size: 10.5px; color: var(--dim); font-weight: 700; white-space: nowrap; }
+  .opt.on span { color: #e8f6ff; }
+  .opt.locked { opacity: 0.5; }
+  #ddesc { font-size: 12.5px; line-height: 1.35; min-height: 50px; }
+  #ddesc .good { color: var(--green); font-weight: 700; } #ddesc .bad { color: #ff9c8a; font-weight: 700; }
+  #dbars { display: flex; gap: 10px; margin: 6px 0 0; font-size: 10.5px; color: var(--dim); font-weight: 700; }
+  #dbars div { flex: 1; } #dbars i { display: block; height: 6px; background: rgba(255, 255, 255, 0.12); margin-top: 3px; position: relative; }
+  #dbars i b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); }
+  #dfoot { margin-top: auto; display: flex; gap: 8px; align-items: center; }
+  #dfoot .lock { flex: 1; font-size: 12px; color: #ff9c8a; font-weight: 700; }
+  #dfoot .btn { height: 48px; }
+  #dBuild { min-width: 190px; font-size: 14px; }
+
+  #rotate { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0d151c; text-align: center; padding: 24px; }
+  #rotate .phone { width: 54px; height: 92px; border: 3px solid var(--blue); border-radius: 10px; animation: tilt 2.2s ease-in-out infinite; box-shadow: 0 0 18px rgba(58, 160, 255, 0.5); }
+  @keyframes tilt { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+  #rotate p { margin: 0; font-size: 18px; font-weight: 800; } #rotate small { color: var(--dim); font-size: 13px; max-width: 280px; line-height: 1.4; }
+  #rotate .btn { padding: 0 18px; }
+</style>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Progetto Mech">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect class="f" x="5" y="4" width="5" height="16" rx="1"/><rect class="f" x="14" y="4" width="5" height="16" rx="1"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="f" d="M7 4l13 8-13 8z"/></symbol>
+    <symbol id="i-snd" viewBox="0 0 24 24"><path class="f" d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path class="f" d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9l5 6M21 9l-5 6"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path class="f" d="M13.5 3.2c2.6-.6 5 .3 6.6 2.1l-3.3 1.2-.6 2.4 1.9 1.8 3.2-1c.3 2.4-.9 4.8-3.2 5.9-1.500.7-3.1.7-4.500.2L7.200 22.200a2.100 2.100 0 01-3-3l6.400-6.400c-.5-1.400-.5-3 .2-4.500a6 6 0 012.700-5.100z"/></symbol>
+    <symbol id="i-all" viewBox="0 0 24 24"><circle cx="7" cy="8" r="2.6" class="f"/><circle cx="17" cy="8" r="2.6" class="f"/><circle cx="12" cy="16" r="2.6" class="f"/><path d="M2.500 3.500h3M2.500 3.500v3M21.500 3.500h-3M21.500 3.500v3M2.500 20.500h3M2.500 20.500v-3M21.500 20.500h-3M21.500 20.500v-3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" stroke-dasharray="3.500 2.500"/><path class="f" d="M12 10l7 3.200-3 1 2.200 3.300-1.400.9-2.200-3.300-2 2.300z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke-width="3"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><path d="M4.500 12.500l5 5L19.500 7" stroke-width="3.200"/></symbol>
+    <symbol id="i-fix" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke-width="4"/></symbol>
+    <symbol id="i-sell" viewBox="0 0 24 24"><path class="f" d="M12 2l8 10-8 10-8-10z"/></symbol>
+    <symbol id="i-atk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M4 12h14M12 5l7 7-7 7" stroke-width="3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect class="f" x="6" y="6" width="12" height="12" rx="1.500"/></symbol>
+  </defs>
+</svg>
+
+<div id="root">
+  <canvas id="gl"></canvas>
+  <div id="hud" class="hidden">
+    <div id="minimapBox" class="panel"><canvas id="minimap" width="272" height="208"></canvas></div>
+    <div id="topbar" class="panel"><div><i class="gem"></i><span id="money">0</span></div><div><span id="cap">0/20</span><small>MECH</small></div><div><span id="clock">0:00</span></div></div>
+    <div id="topright">
+      <div class="btn" id="speedBtn" aria-label="Velocità">1×</div>
+      <div class="btn" id="muteBtn" aria-label="Audio"><svg class="i"><use href="#i-snd"/></svg></div>
+      <div class="btn" id="pauseBtn" aria-label="Pausa"><svg class="i"><use href="#i-pause"/></svg></div>
+    </div>
+    <div id="leftcol">
+      <div class="btn" id="allBtn" aria-label="Seleziona tutti i mech"><svg class="i"><use href="#i-all"/></svg></div>
+      <div class="btn" id="boxBtn" aria-label="Selezione a riquadro"><svg class="i"><use href="#i-box"/></svg></div>
+    </div>
+    <div id="rightcol">
+      <div id="buildmenu" class="hidden"></div>
+      <div class="btn" id="buildBtn" aria-label="Costruisci"><svg class="i"><use href="#i-build"/></svg></div>
+    </div>
+    <div id="prodbar"></div>
+    <div id="selinfo" class="panel hidden"></div>
+    <div id="placebar" class="panel hidden">
+      <div class="msg" id="placeMsg"></div>
+      <div class="btn gold" id="placeOk"><svg class="i"><use href="#i-ok"/></svg>Costruisci</div>
+      <div class="btn" id="placeNo"><svg class="i"><use href="#i-x"/></svg></div>
+    </div>
+    <div id="pausebanner" class="hidden">PAUSA · puoi guardare e dare ordini</div>
+    <div id="hint" class="panel hidden"><p id="hintText"></p><div class="btn" id="hintOk">Ok</div><div class="btn" id="hintSkip">Salta</div></div>
+    <div id="toast"></div>
+    <div id="boxsel" class="hidden"></div>
+    <div id="popups"></div>
+  </div>
+
+  <div id="design" class="hidden">
+    <div id="dpanel">
+      <div id="dprev"><div class="name" id="dName"></div><div class="stats" id="dStats"></div></div>
+      <div id="dbody">
+        <h2>Telaio</h2><div class="opts" id="dCh"></div>
+        <h2>Arma</h2><div class="opts" id="dWp"></div>
+        <div id="ddesc"></div>
+        <div id="dbars"></div>
+        <div id="dfoot"><div class="lock" id="dLock"></div><div class="btn" id="dClose">Chiudi</div><div class="btn gold" id="dBuild">Costruisci</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="start" class="screen">
+    <div class="card panel">
+      <h1>Progetto <span>Mech</span></h1>
+      <div class="tag">Strategia in tempo reale · demo</div>
+      <div class="lvls" id="lvls">
+        <div class="btn" data-lv="facile">Facile</div><div class="btn on" data-lv="medio">Medio</div><div class="btn" data-lv="difficile">Difficile</div>
+      </div>
+      <div class="btn gold big" id="playBtn"><svg class="i"><use href="#i-play"/></svg>Gioca</div>
+      <div class="how">Raccogli i cristalli, costruisci la base, progetta i tuoi mech e distruggi il centro di comando nemico.<br>Un dito: muovi la visuale · due dita: zoom · tocco: seleziona e ordina.</div>
+    </div>
+  </div>
+
+  <div id="end" class="screen hidden">
+    <div class="card panel">
+      <h1 id="endTitle">Vittoria</h1>
+      <div class="tag" id="endSub"></div>
+      <table id="stats"></table>
+      <div class="row"><div class="btn gold" id="againBtn" style="min-width:150px">Rigioca</div><div class="btn" id="menuBtn" style="min-width:150px">Cambia difficoltà</div></div>
+    </div>
+  </div>
+</div>
+
+<div id="rotate" class="hidden">
+  <div class="phone"></div>
+  <p>Ruota il telefono</p>
+  <small>Progetto Mech si gioca in orizzontale. Se lo schermo non ruota, puoi giocare lo stesso tenendo il telefono di lato.</small>
+  <div class="btn gold" id="rotBtn">Gioca comunque</div>
+</div>
+
+<script type="module" src="v202612271603/js/main.js"></script>
+<script>
+(() => { const mine = "202612271603"; const look = () => { if (document.hidden || (window.__pm && window.__pm.G.started && !window.__pm.G.over)) return;
+  fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => { t = t.trim();
+    if (/^\d{12}$/.test(t) && t > mine && !location.search.includes(t) && !(window.__pm && window.__pm.G.started && !window.__pm.G.over)) location.replace("./?v=" + t); }).catch(() => {}); };
+  look(); document.addEventListener("visibilitychange", look); })();
+</script>
+</body>
+</html>
