@@ -3,6 +3,7 @@ import { Sim, TICK, BUILDINGS } from './sim.js';
 import { AI } from './ai.js';
 import { LEVELS } from './levels.js';
 import { STEPS } from './guide.js';
+import * as registro from './registro.js';
 import * as store from './save.js';
 import { Minimap, drawMapThumb } from './minimap.js';
 import {
@@ -89,7 +90,10 @@ snd.onReady = () => music.start();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     saveNow();
-    if (playing()) openPause();
+    if (playing()) {
+      openPause();
+      registro.flush('pausa');
+    }
     snd.suspend();
   } else snd.resume();
 });
@@ -144,6 +148,8 @@ function startMatch(level, saved) {
   const L = LEVELS[level] || LEVELS[0];
   G.level = LEVELS.indexOf(L);
   let sim;
+  if (G.gid) registro.flush('uscita', { ricominciata: true });
+  G.gid = (saved && saved.extra.gid) || '';
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
@@ -166,6 +172,8 @@ function startMatch(level, saved) {
     G.releaseAt = -1;
     G.speed = 1;
   }
+  G.gid = registro.begin(sim, G.level, G.gid, !!saved);
+  recT = 0;
   R.fogEnabled = !params.has('nofog');
   R.setSim(sim, ME);
   G.started = true;
@@ -201,6 +209,8 @@ function startMatch(level, saved) {
 }
 
 function endMatch() {
+  registro.flush('fine', { esito: G.sim.winner === ME ? 'vittoria' : G.sim.winner < 0 ? 'pareggio' : 'sconfitta' });
+  G.gid = '';
   const sim = G.sim,
     win = sim.winner === ME,
     S = sim.teams[ME].stats,
@@ -209,7 +219,7 @@ function endMatch() {
   title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
   title.className = win ? 'win' : 'lose';
   let why = win ? 'Centro di comando nemico distrutto' : 'Il tuo centro di comando è stato distrutto';
-  if (sim.stalemate) why = 'Cristalli esauriti: conta chi ha conservato più edifici';
+  if (sim.stalemate) why = 'Cobalto esaurito: conta chi ha conservato più edifici';
   $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
   // progressi: vincere sblocca il livello successivo
   const next = G.level + 1 < LEVELS.length ? G.level + 1 : -1;
@@ -232,7 +242,7 @@ function endMatch() {
     ['Mech persi', S.lost],
     ['Mech nemici distrutti', S.kills],
     ['Edifici nemici distrutti', S.bKills],
-    ['Cristalli raccolti', S.harvested],
+    ['Cobalto raccolto', S.harvested],
   ];
   $('stats').innerHTML = rows.map((r) => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
   show('nextBtn', win && next > 0);
@@ -347,6 +357,7 @@ function saveNow() {
     cur: G.cur,
     stats: G.stats,
     guide: G.guide,
+    gid: G.gid,
     releaseAt: G.releaseAt,
   });
   G.saveMs = performance.now() - t0;
@@ -358,7 +369,8 @@ let lastTs = 0,
   fN = 0,
   hudT = 0,
   mmT = 0,
-  saveT = 0;
+  saveT = 0,
+  recT = 0;
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0.016);
@@ -375,6 +387,11 @@ function loop(ts) {
     if (saveT > 10) {
       saveT = 0;
       saveNow();
+    }
+    recT += dt;
+    if (recT > 60) {
+      recT = 0;
+      registro.flush('minuto');
     }
   }
   if (G.over && G.endT > 0) {
@@ -622,6 +639,8 @@ function menuScene() {
   R.guideRing = null;
 }
 function showMenu() {
+  if (G.gid) registro.flush('uscita');
+  G.gid = '';
   G.started = false;
   G.over = false;
   G.paused = false;
@@ -638,7 +657,27 @@ function showMenu() {
     $('continueSub').textContent = 'Livello ' + (sv.level + 1) + ' · ' + sv.name + ' · ' + fmtTime(sv.time);
   $('playBtn').classList.toggle('green', !sv);
   $('playTxt').textContent = sv ? 'Scegli il livello' : 'Gioca';
+  showDataChoice();
   show('start', true);
+}
+// registro delle partite: si chiede una volta sola, poi si cambia dal pulsante nel menu
+function showDataChoice() {
+  const ask = registro.available && !registro.asked();
+  show('dataAsk', ask);
+  show('startMenu', !ask);
+  show('dataBtn', registro.available && !ask);
+  $('dataBtn').textContent = 'Registro delle partite: ' + (registro.enabled() ? 'attivo' : 'spento');
+}
+for (const [id, v] of [
+  ['dataYes', () => true],
+  ['dataNo', () => false],
+  ['dataBtn', () => !registro.enabled()],
+]) {
+  $(id).addEventListener('click', () => {
+    snd.play('click');
+    registro.setEnabled(v());
+    showDataChoice();
+  });
 }
 let armLevel = -1;
 function showLevels() {

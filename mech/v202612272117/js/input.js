@@ -12,7 +12,9 @@ import {
   closeDesign,
   closeBuildMenu,
   buildMenuOpen,
+  flagScope,
 } from './hud.js';
+import { tapped, ghostFinger } from './registro.js';
 
 const _sp = { x: 0, y: 0, z: 0 };
 const g0 = { x: 0, y: 0 },
@@ -56,10 +58,13 @@ export function pick(x, y, mouse) {
     // il dito è proprio sopra un edificio e l'unità è solo lì accanto: vale l'edificio
     for (const b of sim.buildings) {
       if (b.team !== ME && R.fogEnabled && !T.known.has(b.id)) continue;
-      if (g.x >= b.gx && g.x <= b.gx + b.size && g.y >= b.gy && g.y <= b.gy + b.size) return { building: b };
+      R.worldToScreen(b.x, b.y, 1.0, _sp);
+      const body = b.team === ME && Math.hypot(_sp.x - x, _sp.y - y) < Math.min(bestD, b.size * 9);
+      if (body || (g.x >= b.gx && g.x <= b.gx + b.size && g.y >= b.gy && g.y <= b.gy + b.size))
+        return { building: b };
     }
   }
-  if (best) return { unit: best };
+  if (best) return { unit: best, d: bestD };
   // edifici: l'impronta a terra oppure il corpo visto in prospettiva
   let hitB = null,
     hd = 1e9;
@@ -105,8 +110,8 @@ function describe(foe) {
   return 'Raccoglitore nemico';
 }
 export function selectAll() {
-  G.sel.clear();
   G.flagMode = 0;
+  G.sel.clear();
   for (const u of G.sim.units) if (u.team === ME && u.kind === 'mech') G.sel.add(u.id);
   G.stats.selAll++;
   if (!G.sel.size) note('Non hai ancora mech da combattimento', { key: 'sel' });
@@ -143,7 +148,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
     if (b && setRally(b, g)) {
       R.marker(b.rx, b.ry, 'move');
       snd.play('order');
-      note('Bandiera spostata: i mech nuovi andranno lì', { key: 'flag' });
+      note('Bandiera spostata: lì andranno i mech nuovi' + flagScope(b), { key: 'flag' });
     }
     G.flagMode = 0;
     updateHud();
@@ -151,6 +156,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
   }
   const hit = pick(x, y, mouse),
     now = stamp || performance.now();
+  tapped(x, y, hit.unit ? 'u' + hit.unit.id : hit.building ? 'b' + hit.building.id : hit.crystal ? 'c' : 't');
   const mechIds = sel.mechs.map((u) => u.id),
     harvIds = sel.harv.map((u) => u.id);
   // --- tocco su una propria unità o edificio: selezione
@@ -159,6 +165,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
     const dbl =
       lastTap.key === u.key && now - lastTap.t < 420 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40;
     lastTap = { t: now, key: u.key, x, y };
+    const only = G.sel.size === 1 && G.sel.has(u.id);
     if (!shift) G.sel.clear();
     if (dbl) {
       for (const o of sim.units) {
@@ -167,7 +174,19 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
         if (_sp.x > -20 && _sp.y > -20 && _sp.x < G.W + 20 && _sp.y < G.H + 20) G.sel.add(o.id);
       }
       if (G.sel.size > 1) note(G.sel.size + ' mech uguali selezionati', { key: 'sel' });
-    } else G.sel.add(u.id);
+    } else if (only) {
+      // toccando di nuovo l'unico selezionato lo si lascia
+      G.sel.delete(u.id);
+    } else {
+      G.sel.add(u.id);
+      if (!shift)
+        note(
+          u.kind === 'mech'
+            ? CHASSIS[u.ch].name + ' · ' + WEAPONS[u.wp].name
+            : 'Raccoglitore: tocca il cobalto dove mandarlo',
+          { key: 'sel' },
+        );
+    }
     snd.play('click');
     updateHud();
     return;
@@ -190,7 +209,15 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
         : null;
   if (foe) {
     if (mechIds.length) {
-      sim.cmd(ME, { c: 'attack', ids: mechIds, tid: foe.id });
+      // dito sul terreno accanto a un mech nemico: lo attaccano, ma poi vanno comunque nel punto toccato
+      const g = R.screenToGround(x, y),
+        near = !!hit.unit && hit.d > 20;
+      sim.cmd(ME, {
+        c: 'attack',
+        ids: mechIds,
+        tid: foe.id,
+        ...(near ? { near, x: g.x, y: g.y } : null),
+      });
       R.marker(foe.x, foe.y, 'attack');
       snd.play('order');
       G.stats.orders++;
@@ -236,7 +263,13 @@ function boxSelect(x0, y0, x1, y1) {
     xb = Math.max(x0, x1),
     ya = Math.min(y0, y1),
     yb = Math.max(y0, y1);
-  if (xb - xa < 8 && yb - ya < 8) return;
+  if (xb - xa < 8 && yb - ya < 8) {
+    // dito tenuto fermo, senza trascinare: si lascia la selezione
+    if (G.sel.size) note('Selezione tolta', { key: 'sel' });
+    G.sel.clear();
+    updateHud();
+    return;
+  }
   const mechs = [],
     harv = [];
   for (const u of G.sim.units) {
@@ -277,6 +310,66 @@ function onGhost(x, y) {
   R.worldToScreen(p.x + s / 2, p.y + s / 2, 0.8, _sp);
   return Math.hypot(_sp.x - x, _sp.y - y) < 46;
 }
+// un solo dito sul campo: tocco, spostamento della visuale, riquadro, edificio o bandiera da trascinare
+function firstFinger(p) {
+  mode = 'tap';
+  if (p.mouse && p.button !== 0) mode = p.button === 2 ? 'rtap' : 'pan';
+  else if (G.placing && onGhost(p.x, p.y)) {
+    // si afferra l'edificio: segue il dito mantenendo la distanza iniziale dal punto toccato
+    const g = R.screenToGround(p.x, p.y),
+      s = BUILDINGS[G.placing.type].size;
+    grab = { dx: G.placing.x + s / 2 - g.x, dy: G.placing.y + s / 2 - g.y, moved: false };
+    mode = 'ghost';
+  } else if (G.flagMode) mode = 'flag';
+  else if (!p.mouse && !G.placing) {
+    longT = setTimeout(() => {
+      if (mode === 'tap' && ptrs.size === 1) {
+        startBox(p);
+        note('Trascina per selezionare un gruppo', { key: 'sel' });
+      }
+    }, 380);
+  }
+}
+// A volte il telefono non avvisa che un dito si è alzato. Quel dito "fantasma" faceva credere che ce ne fossero
+// sempre due: ogni trascinamento diventava uno zoom e i tocchi sugli edifici non arrivavano più.
+// Qui restano solo le n dita usate per ultime.
+function dropFingers(n) {
+  if (ptrs.size <= n) return;
+  const old = [...ptrs.entries()].sort((a, b) => a[1].last - b[1].last);
+  for (const [id] of old.slice(0, old.length - n)) {
+    ptrs.delete(id);
+    ghostFinger();
+  }
+  clearTimeout(longT);
+  if (mode === 'box') $('boxsel').classList.add('hidden');
+  if (ptrs.size === 0) mode = 'none';
+  else if (ptrs.size === 1) firstFinger([...ptrs.values()][0]);
+}
+// quante dita ci sono davvero sullo schermo lo dice il browser a ogni tocco
+let fingers = 0;
+const touchPtrs = () => [...ptrs.values()].filter((p) => p.touch).length;
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  window.addEventListener(
+    type,
+    (e) => {
+      fingers = e.touches.length;
+      if (touchPtrs() <= fingers) return;
+      if (type === 'touchstart' || type === 'touchmove') dropFingers(fingers);
+      // dito appena alzato: il suo avviso può arrivare un attimo dopo
+      else
+        setTimeout(() => {
+          if (touchPtrs() > fingers) dropFingers(fingers);
+        }, 80);
+    },
+    { capture: true, passive: true },
+  );
+}
+// uscendo dal gioco non resta nessun dito appoggiato
+window.addEventListener('blur', () => dropFingers(0));
+window.addEventListener('pagehide', () => dropFingers(0));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) dropFingers(0);
+});
 canvas.addEventListener('pointerdown', (e) => {
   if (!G.started || G.over) return;
   e.preventDefault();
@@ -292,30 +385,17 @@ canvas.addEventListener('pointerdown', (e) => {
     sx: l.x,
     sy: l.y,
     t: performance.now(),
+    last: performance.now(),
     mouse: e.pointerType === 'mouse',
+    touch: e.pointerType === 'touch',
     button: e.button,
   };
+  // il primo dito appoggiato: se ne risultano altri, sono rimasti registrati per errore
+  if (e.pointerType === 'touch' && e.isPrimary && ptrs.size) dropFingers(0);
   ptrs.set(e.pointerId, p);
   clearTimeout(longT);
-  if (ptrs.size === 1) {
-    mode = 'tap';
-    if (p.mouse && p.button !== 0) mode = p.button === 2 ? 'rtap' : 'pan';
-    else if (G.placing && onGhost(p.x, p.y)) {
-      // si afferra l'edificio: segue il dito mantenendo la distanza iniziale dal punto toccato
-      const g = R.screenToGround(p.x, p.y),
-        s = BUILDINGS[G.placing.type].size;
-      grab = { dx: G.placing.x + s / 2 - g.x, dy: G.placing.y + s / 2 - g.y, moved: false };
-      mode = 'ghost';
-    } else if (G.flagMode) mode = 'flag';
-    else if (!p.mouse && !G.placing) {
-      longT = setTimeout(() => {
-        if (mode === 'tap' && ptrs.size === 1) {
-          startBox(p);
-          note('Trascina per selezionare un gruppo', { key: 'sel' });
-        }
-      }, 380);
-    }
-  } else if (ptrs.size === 2) {
+  if (ptrs.size === 1) firstFinger(p);
+  else if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     mode = 'pinch';
     $('boxsel').classList.add('hidden');
@@ -330,6 +410,7 @@ canvas.addEventListener('pointermove', (e) => {
     py = p.y;
   p.x = l.x;
   p.y = l.y;
+  p.last = performance.now();
   const far = Math.hypot(p.x - p.sx, p.y - p.sy) > (p.mouse ? 5 : 10);
   if (mode === 'tap' || mode === 'rtap') {
     if (far) {
@@ -386,8 +467,8 @@ function pointerEnd(e, cancelled) {
   if (ptrs.size === 1 && mode === 'pinch') mode = 'pan';
   else if (ptrs.size === 0) mode = 'none';
 }
-canvas.addEventListener('pointerup', (e) => pointerEnd(e, false));
-canvas.addEventListener('pointercancel', (e) => pointerEnd(e, true));
+window.addEventListener('pointerup', (e) => pointerEnd(e, false));
+window.addEventListener('pointercancel', (e) => pointerEnd(e, true));
 canvas.addEventListener(
   'wheel',
   (e) => {

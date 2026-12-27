@@ -42,6 +42,7 @@ export const G = {
   guide: null, // guida del primo livello: {step, entered, base, probe}
   releaseAt: -1, // quando l'avversario della guida comincia ad attaccare
   pings: [], // richiami sulla minimappa: {x, y, t, col}
+  gid: '', // codice a caso della partita, per il registro
   saveMs: 0,
   saveSize: 0,
 };

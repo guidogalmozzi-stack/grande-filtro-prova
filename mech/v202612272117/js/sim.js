@@ -230,6 +230,8 @@ export class Sim {
       explored: new Uint8Array(N * N),
       known: new Map(), // edifici nemici visti: id -> {id,type,x,y,gx,gy}
       lastHit: { t: -99, x: 0, y: 0 },
+      // bandiera comune a tutte le fabbriche; set: messa dal giocatore, n: mech già mandati lì
+      rally: null,
       stats: { built: 0, lost: 0, kills: 0, harvested: 0, bBuilt: 0, bLost: 0, bKills: 0, spent: 0 },
     }));
     // ricerca dei percorsi
@@ -285,6 +287,7 @@ export class Sim {
         known: [...T.known.values()],
         lastHit: T.lastHit,
         lastUnitHit: T.lastUnitHit,
+        rally: T.rally,
         stats: T.stats,
       })),
       units: this.units,
@@ -333,6 +336,16 @@ export class Sim {
         }
       }
     }
+    this.teams.forEach((T, t) => {
+      T.rally = copy(d.teams[t].rally || null);
+      if (T.rally) return;
+      // partite salvate prima della bandiera comune: ogni bandiera resta dov'era
+      const fs = this.buildings.filter((b) => b.team === t && b.type === 'fabbrica');
+      fs.forEach((b, i) => {
+        if (i === 0) T.rally = { x: b.rx, y: b.ry, set: true, n: 0 };
+        else b.own = true;
+      });
+    });
   }
 
   // ---------- utilità di griglia ----------
@@ -546,7 +559,7 @@ export class Sim {
               b === 3
                 ? 'Troppo vicino a un altro edificio'
                 : b === 2
-                  ? 'Troppo vicino ai cristalli'
+                  ? 'Troppo vicino al cobalto'
                   : 'Terreno roccioso',
           };
       }
@@ -577,12 +590,18 @@ export class Sim {
             break;
           }
     }
+    // la torretta può stare anche da sola, lontano dalla base: basta avere lì qualcuno che vede il posto
+    if (!near && type === 'torretta') {
+      near = true;
+      for (let y = gy; y < gy + s; y++) for (let x = gx; x < gx + s; x++) if (!T.vis[y * N + x]) near = false;
+      if (!near) return { ok: false, reason: 'Manda prima un mech in questa zona' };
+    }
     if (!near)
       return {
         ok: false,
         reason:
           type === 'raffineria'
-            ? 'Vicino a un tuo edificio o ai cristalli'
+            ? 'Vicino a un tuo edificio o al cobalto'
             : 'Troppo lontano dai tuoi edifici',
       };
     return { ok: true };
@@ -617,6 +636,7 @@ export class Sim {
       lastShot: -9,
       rx: 0,
       ry: 0,
+      own: false, // fabbrica con una bandiera tutta sua, diversa da quella comune
       spawned: 0,
       r: s / 2,
       face: team === 0 ? 1 : -1,
@@ -625,6 +645,14 @@ export class Sim {
     b.rx = b.x + Math.cos(toC) * (s / 2 + 3);
     b.ry = b.y + Math.sin(toC) * (s / 2 + 3);
     [b.rx, b.ry] = this.nearestFree(b.rx, b.ry);
+    if (type === 'fabbrica') {
+      // le fabbriche nuove seguono la bandiera comune; la prima la pianta davanti a sé
+      const T = this.teams[team],
+        first = !this.buildings.some((o) => o.team === team && o.type === 'fabbrica');
+      if (!T.rally || (first && !T.rally.set)) T.rally = { x: b.rx, y: b.ry, set: false, n: 0 };
+      b.rx = T.rally.x;
+      b.ry = T.rally.y;
+    }
     for (let y = gy; y < gy + s; y++)
       for (let x = gx; x < gx + s; x++) {
         this.block[y * N + x] = 3;
@@ -685,7 +713,7 @@ export class Sim {
       case 'build': {
         const def = BUILDINGS[c.type];
         if (!def || c.type === 'centro') return { ok: false, reason: 'tipo' };
-        if (T.money < def.cost) return { ok: false, reason: 'Cristalli insufficienti' };
+        if (T.money < def.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         const p = this.canPlace(team, c.type, c.x, c.y);
         if (!p.ok) return p;
         T.money -= def.cost;
@@ -697,7 +725,7 @@ export class Sim {
       case 'produce': {
         if (!this.designAllowed(team, c.ch, c.wp)) return { ok: false, reason: 'Serve il Laboratorio' };
         const cost = designCost(c.ch, c.wp);
-        if (T.money < cost) return { ok: false, reason: 'Cristalli insufficienti' };
+        if (T.money < cost) return { ok: false, reason: 'Cobalto insufficiente' };
         if (this.capUsed(team) >= CAP) return { ok: false, reason: 'Limite di mech raggiunto' };
         let best = null;
         for (const b of this.buildings)
@@ -717,7 +745,7 @@ export class Sim {
         return { ok: true, id: best.id };
       }
       case 'harvester': {
-        if (T.money < HARV.cost) return { ok: false, reason: 'Cristalli insufficienti' };
+        if (T.money < HARV.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         const nRef = this.countBuildings(team, 'raffineria');
         if (!nRef) return { ok: false, reason: 'Serve una Raffineria' };
         if (this.harvCount(team) >= nRef * HARV_PER_REF)
@@ -788,10 +816,18 @@ export class Sim {
       case 'attack': {
         const t = this.byId.get(c.tid);
         if (!t || t.team === team) return { ok: false };
+        let k = 0;
         for (const id of c.ids) {
           const u = this.byId.get(id);
           if (!u || u.isB || u.team !== team || u.kind !== 'mech') continue;
           u.order = { type: 'attack', x: t.x, y: t.y, tid: t.id };
+          if (c.near) {
+            const off = FORM[Math.min(k++, FORM.length - 1)];
+            u.order.go = this.nearestFree(
+              Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
+              Math.min(N - 0.6, Math.max(0.6, c.y + off[1])),
+            );
+          }
           u.target = t.id;
           u.path = null;
           u.pathFor = 0;
@@ -847,7 +883,7 @@ export class Sim {
         if (!L) return { ok: false, reason: 'Livello massimo raggiunto' };
         if (L.lab && !this.hasBuilding(team, 'laboratorio'))
           return { ok: false, reason: 'Serve il Laboratorio' };
-        if (T.money < L.cost) return { ok: false, reason: 'Cristalli insufficienti' };
+        if (T.money < L.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         T.money -= L.cost;
         T.stats.spent += L.cost;
         b.up = { t: 0, time: L.time, cost: L.cost };
@@ -856,7 +892,33 @@ export class Sim {
       case 'rally': {
         const b = this.byId.get(c.bid);
         if (!b || !b.isB || b.team !== team || b.type !== 'fabbrica') return { ok: false };
-        [b.rx, b.ry] = this.nearestFree(c.x, c.y);
+        const [x, y] = this.nearestFree(c.x, c.y);
+        if (b.own) {
+          b.rx = x;
+          b.ry = y;
+          return { ok: true };
+        }
+        const R = this.teams[team].rally;
+        R.x = x;
+        R.y = y;
+        R.set = true;
+        R.n = 0;
+        for (const o of this.buildings) {
+          if (o.team !== team || o.type !== 'fabbrica' || o.own) continue;
+          o.rx = x;
+          o.ry = y;
+        }
+        return { ok: true };
+      }
+      // bandiera propria (own) oppure di nuovo quella comune
+      case 'rallyMode': {
+        const b = this.byId.get(c.bid);
+        if (!b || !b.isB || b.team !== team || b.type !== 'fabbrica') return { ok: false };
+        b.own = !!c.own;
+        if (!b.own) {
+          b.rx = this.teams[team].rally.x;
+          b.ry = this.teams[team].rally.y;
+        }
         return { ok: true };
       }
     }
@@ -953,6 +1015,28 @@ export class Sim {
     return u;
   }
 
+  // Nuovo percorso passando prima dal centro della propria cella: chi è stato spinto contro uno spigolo
+  // di roccia altrimenti ritroverebbe sempre lo stesso percorso e resterebbe lì.
+  _repath(u, gx, gy) {
+    const cx = Math.floor(u.x) + 0.5,
+      cy = Math.floor(u.y) + 0.5;
+    const p = this.findPath(cx, cy, gx, gy);
+    u.path = this.blockedAt(cx, cy) ? p : [cx, cy, ...p];
+    u.pi = 0;
+  }
+  // Un mech in viaggio che non avanza da un secondo: ricalcola, e se non basta passa fra i compagni.
+  _unstick(u) {
+    if ((this.tick + u.id) % 20) return;
+    if (Math.hypot(u.x - u.ckx, u.y - u.cky) < 0.35) {
+      u.stuck++;
+      this._repath(u, u.order.x, u.order.y);
+      u.pathFor = 1;
+      if (u.stuck > 1) u.slip = this.tick + 40;
+    } else u.stuck = 0;
+    u.ckx = u.x;
+    u.cky = u.y;
+  }
+
   _moveAlong(u, dt) {
     if (!u.path || u.pi >= u.path.length) {
       u.moving = false;
@@ -977,8 +1061,7 @@ export class Sim {
       // il terreno è cambiato: ricalcola
       const gx = u.path[u.path.length - 2],
         gy = u.path[u.path.length - 1];
-      u.path = this.findPath(u.x, u.y, gx, gy);
-      u.pi = 0;
+      this._repath(u, gx, gy);
       u.moving = false;
       return true;
     }
@@ -1126,7 +1209,10 @@ export class Sim {
       if (o.type === 'attack') {
         const ot = this.byId.get(o.tid);
         if (!ot || ot.dead) {
-          u.order = { type: 'idle', x: u.x, y: u.y, tid: 0 };
+          // tocco impreciso, sul terreno accanto al nemico: distrutto quello, si va comunque nel punto toccato
+          u.order = o.go
+            ? { type: 'move', x: o.go[0], y: o.go[1], tid: 0 }
+            : { type: 'idle', x: u.x, y: u.y, tid: 0 };
           u.path = null;
           u.pathFor = 0;
           t = null;
@@ -1178,6 +1264,7 @@ export class Sim {
         u.pi = 0;
         u.pathFor = 1;
       }
+      this._unstick(u);
       if (!this._moveAlong(u, dt)) {
         u.order = { type: 'idle', x: u.x, y: u.y, tid: 0 };
         u.pathFor = 0;
@@ -1465,7 +1552,7 @@ export class Sim {
           ey = b.face > 0 ? b.gy + b.size + 0.5 : b.gy - 0.5;
         if (q.kind === 'mech') {
           const u = this._spawnMech(b.team, q.ch, q.wp, ex, ey);
-          const off = FORM[n % 19];
+          const off = FORM[(b.own ? n : this.teams[b.team].rally.n++) % 19];
           const [tx, ty] = this.nearestFree(b.rx + off[0], b.ry + off[1]);
           u.order = { type: 'move', x: tx, y: ty, tid: 0 }; // dritto alla bandiera
           this.ev({
@@ -1606,10 +1693,10 @@ export class Sim {
     const us = this.units;
     for (let i = 0; i < us.length; i++) {
       const a = us[i];
-      if (a.dead || a.kind !== 'mech') continue;
+      if (a.dead || a.kind !== 'mech' || a.slip > this.tick) continue;
       for (let j = i + 1; j < us.length; j++) {
         const b = us[j];
-        if (b.dead || b.kind !== 'mech') continue;
+        if (b.dead || b.kind !== 'mech' || b.slip > this.tick) continue;
         const dx = b.x - a.x,
           dy = b.y - a.y,
           rr = a.r + b.r + 0.12;

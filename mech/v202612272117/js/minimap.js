@@ -43,9 +43,9 @@ function terrain(ctx, m, look, vis, explored) {
         gg = rk[1];
         b = rk[2];
       } else if (m.crystal[c] > 0) {
-        r = 80;
-        gg = 255;
-        b = 110;
+        r = 60;
+        gg = 110;
+        b = 255;
       } else {
         r = g[0];
         gg = g[1];

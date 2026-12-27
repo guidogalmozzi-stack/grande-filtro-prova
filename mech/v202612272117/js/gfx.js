@@ -236,11 +236,11 @@ export function harvesterCargo() {
   for (let i = 0; i < 7; i++) {
     const x = -0.5 + rng() * 0.52,
       z = -0.24 + rng() * 0.48,
-      h = 0.2 + rng() * 0.22;
-    g.cyl(0, 0.11, h, 5, {
+      h = 0.14 + rng() * 0.14;
+    g.cyl(0.1, 0.1, h, 6, {
       p: [x, 0.62 + h / 2, z],
       r: [rng() * 0.5 - 0.25, rng() * 3, rng() * 0.5 - 0.25],
-      c: 0x6bff7a,
+      c: 0x3a78ff,
       glow: 0.75,
     });
   }
@@ -622,8 +622,10 @@ export function rockGeometry(rock) {
 
 export function crystalGeometry() {
   const g = new GB();
-  g.cyl(0.13, 0.17, 0.5, 5, { p: [0, 0.25, 0], c: 0x3ee85a, glow: 0.45 });
-  g.cyl(0, 0.13, 0.32, 5, { p: [0, 0.66, 0], c: 0xa8ffb0, glow: 0.7 });
+  // cobalto: colonna di roccia scura a sei lati, spezzata, con la vena blu accesa in cima
+  g.cyl(0.21, 0.24, 0.42, 6, { p: [0, 0.21, 0], c: 0x27304a, glow: 0 });
+  g.cyl(0.215, 0.215, 0.09, 6, { p: [0, 0.465, 0], c: 0x1f4dff, glow: 0.85 });
+  g.cyl(0.15, 0.2, 0.05, 6, { p: [0, 0.535, 0], c: 0x6fb4ff, glow: 0.9 });
   return g.build();
 }
 
@@ -805,9 +807,9 @@ export function groundMacroTexture(map) {
         py = W(((i / N) | 0) + 0.5),
         r = 1.5 * k;
       const g = x.createRadialGradient(px, py, 0, px, py, r);
-      g.addColorStop(0, 'rgba(38,50,40,0.9)');
-      g.addColorStop(0.6, 'rgba(44,56,44,0.55)');
-      g.addColorStop(1, 'rgba(60,70,56,0)');
+      g.addColorStop(0, 'rgba(34,40,58,0.9)');
+      g.addColorStop(0.6, 'rgba(40,48,66,0.55)');
+      g.addColorStop(1, 'rgba(56,62,76,0)');
       x.fillStyle = g;
       x.fillRect(px - r, py - r, r * 2, r * 2);
     }

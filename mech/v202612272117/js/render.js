@@ -798,12 +798,13 @@ export class Renderer {
             h2 = ((i * 31 + k * 57) % 89) / 89,
             h3 = ((i * 17 + k * 131) % 83) / 83;
           const s = (0.75 + h * 0.75) * (0.45 + 0.55 * fr) * (k === 0 ? 1.25 : 0.9);
-          _e1.set((h2 - 0.5) * 0.7, h * 6.28, (h3 - 0.5) * 0.7);
+          // colonne quasi dritte, di altezze diverse: si abbassano mentre il giacimento si svuota
+          _e1.set((h2 - 0.5) * 0.16, h * 6.28, (h3 - 0.5) * 0.16);
           _q1.setFromEuler(_e1);
           _m1.compose(
             _v1.set(cx + (h2 - 0.5) * 0.7, -0.03, cz + (h3 - 0.5) * 0.7),
             _q1,
-            _v2.set(s, s * (0.9 + h3 * 0.7), s),
+            _v2.set(0.95 + h * 0.35, s * (0.55 + h3 * 1.5), 0.95 + h * 0.35),
           );
           P.add(_m1, null);
         }
@@ -1420,6 +1421,7 @@ export class Renderer {
     }
     this.pFlag.begin();
     const known = sim.teams[me].known;
+    let commonFlag = false;
     for (const b of sim.buildings) {
       if (b.team !== me && this.fogEnabled && !known.has(b.id)) continue;
       const mk = mkey(b),
@@ -1487,8 +1489,9 @@ export class Renderer {
               2.5,
             );
         }
-        if (b.type === 'fabbrica' && b.team === me) {
-          // bandiera del punto di raccolta
+        if (b.type === 'fabbrica' && b.team === me && (b.own || !commonFlag)) {
+          // bandiera del punto di raccolta: quella comune si disegna una volta sola
+          if (!b.own) commonFlag = true;
           mBase(_m2, b.rx, 0, b.ry, 0.6 + Math.sin(t * 1.7 + b.id) * 0.12);
           this.pFlag.add(_m2, col);
         }
@@ -1609,7 +1612,7 @@ export class Renderer {
           f.y,
           9 + 2 * Math.sin(t * 1.3 + f.id),
           0,
-          C_GREEN,
+          C_COBALT,
           0.16 + 0.05 * Math.sin(t * 1.3 + f.id),
           1,
         );
@@ -1894,6 +1897,7 @@ const C_DUST = hex3(0xe6c79a),
   C_SPARK = hex3(0xffe08a),
   C_MUZZLE = hex3(0xfff0a0);
 const C_GREEN = hex3(0x66ff7a),
+  C_COBALT = hex3(0x3f7dff),
   C_SEL = hex3(0xf2fffb),
   C_MOVE = hex3(0x8dffb0),
   C_RED = hex3(0xff4433),

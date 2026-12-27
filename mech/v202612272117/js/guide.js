@@ -27,7 +27,7 @@ function buildStep(type, name, why, cost) {
         return "Trascina l'edificio dentro la <b>zona verde</b>, poi tocca <b>Costruisci</b>.";
       }
       if (c.sim.teams[c.ME].money < cost)
-        return why + ' Servono ' + cost + ' cristalli: aspetta i raccoglitori.';
+        return why + ' Servono ' + cost + ' di cobalto: aspetta i raccoglitori.';
       if (c.api.menuOpen()) return 'Scegli <b>' + name + "</b> dall'elenco.";
       return why + ' Tocca <b>Edifici</b>, in basso a destra.';
     },
@@ -55,7 +55,7 @@ export const STEPS = [
     done: (c) => !mechs(c).length || c.G.stats.orders > c.base.orders,
   },
   {
-    text: 'I cristalli verdi sono i tuoi soldi: il raccoglitore li porta da solo alla raffineria. <b>Tocca la raffineria</b>.',
+    text: 'Il cobalto, le colonne blu, è la tua ricchezza: il raccoglitore lo porta da solo alla raffineria. <b>Tocca la raffineria</b>.',
     enter: (c) => {
       const b = mine(c, 'raffineria')[0];
       if (b) c.api.jump(b.x, b.y);

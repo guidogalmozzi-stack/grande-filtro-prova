@@ -19,7 +19,7 @@ export const LEVELS = [
     text: 'Un muro di roccia con tre passaggi stretti: le torrette contano.',
   },
   {
-    name: 'Cuore di cristallo',
+    name: 'Cuore di cobalto',
     map: 'cuore',
     skill: 0.2,
     text: 'Poche risorse a casa, un campo ricchissimo al centro: chi lo tiene vince.',

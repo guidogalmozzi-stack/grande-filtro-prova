@@ -9,22 +9,22 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612272102/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612272117/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612272102/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612272117/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612272102/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612272117/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612272102/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612272117/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612272102/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612272117/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
     --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
     --glass: rgba(11, 19, 29, 0.88); --glass2: rgba(20, 33, 48, 0.94);
     --line: rgba(128, 190, 255, 0.36); --line2: rgba(160, 210, 255, 0.7);
-    --blue: #4aa8ff; --txt: #eef6ff; --dim: #a4b8c8; --green: #5fe38a; --gold: #ffc94a; --red: #ff6a52;
+    --blue: #4aa8ff; --txt: #eef6ff; --dim: #a4b8c8; --green: #5fe38a; --ore: #7db8ff; --gold: #ffc94a; --red: #ff6a52;
     --title: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
     --text: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
     --left: 252px; /* larghezza della colonna di sinistra */
@@ -45,8 +45,8 @@
   svg.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2;
     stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   svg.i .f { fill: currentColor; stroke: none; }
-  .gem { display: inline-block; width: 9px; height: 9px; background: var(--green); transform: rotate(45deg);
-    margin: 0 6px 1px 2px; border-radius: 1.5px; box-shadow: 0 0 6px rgba(95, 227, 138, 0.8); flex: none; }
+  .gem { display: inline-block; width: 12px; height: 11px; background: linear-gradient(180deg, #8cc4ff, #2a62ff);
+    clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); margin: 0 5px 0 1px; flex: none; }
 
   /* ---- riquadri e pulsanti: cornice chiusa, angoli arrotondati */
   .panel { background: var(--glass); border: 1.5px solid var(--line); border-radius: 12px; box-sizing: border-box;
@@ -152,7 +152,7 @@
   .pbtn img { position: absolute; left: 50%; top: -3px; width: 54px; height: 54px; margin-left: -27px; pointer-events: none; }
   .pbtn .name { position: absolute; left: 2px; right: 2px; bottom: 9px; text-align: center; font: 600 13px/1 var(--title);
     white-space: nowrap; overflow: hidden; text-overflow: clip; text-shadow: 0 1px 2px #000; pointer-events: none; }
-  .pbtn .cost { position: absolute; right: 4px; top: 4px; font: 700 13.5px/1 var(--title); color: var(--green);
+  .pbtn .cost { position: absolute; right: 4px; top: 4px; font: 700 13.5px/1 var(--title); color: var(--ore);
     text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
   .pbtn .bar { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 4px; border-radius: 2px;
     background: rgba(0, 0, 0, 0.45); overflow: hidden; pointer-events: none; }
@@ -183,7 +183,7 @@
   .bbtn div { flex: 1; min-width: 0; }
   .bbtn b { display: block; font: 700 17px/1 var(--title); }
   .bbtn span { display: block; font: 400 11.5px/1.2 var(--text); color: var(--dim); margin-top: 3px; }
-  .bbtn em { font: 700 17px/1 var(--title); font-style: normal; color: var(--green); display: flex; align-items: center; }
+  .bbtn em { font: 700 17px/1 var(--title); font-style: normal; color: var(--ore); display: flex; align-items: center; }
   .bbtn.off em { color: #ff9c8a; }
 
   /* ---- piazzamento */
@@ -213,7 +213,7 @@
   #pausebanner .btn { height: 30px; min-width: 0; padding: 0 10px; font-size: 15px; }
   #boxsel { position: absolute; border: 1.5px solid #dffff0; background: rgba(120, 255, 190, 0.14); border-radius: 4px;
     pointer-events: none !important; }
-  .popup { position: absolute; left: 0; top: 0; font: 700 17px/1 var(--title); color: var(--green);
+  .popup { position: absolute; left: 0; top: 0; font: 700 17px/1 var(--title); color: var(--ore);
     text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, 0.8); pointer-events: none !important;
     will-change: transform, opacity; }
 
@@ -292,7 +292,7 @@
   #dprev .name { position: absolute; left: 0; right: 0; top: 9px; text-align: center; font: 700 20px/1 var(--title);
     text-shadow: 0 1px 3px #000; }
   #dprev .cost { position: absolute; left: 0; right: 0; bottom: 9px; display: flex; justify-content: center; align-items: center;
-    font: 700 19px/1 var(--title); color: var(--green); text-shadow: 0 1px 3px #000; }
+    font: 700 19px/1 var(--title); color: var(--ore); text-shadow: 0 1px 3px #000; }
   #dbody { flex: 1; min-width: 0; padding: 8px 12px 9px; display: flex; flex-direction: column;
     background: rgba(13, 22, 33, 0.97); }
   #dhead { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
@@ -303,7 +303,7 @@
   .opt { flex: 1 1 0; min-width: 0; height: 41px; flex-direction: column; gap: 4px; padding: 0 2px; }
   .opt b { font: 700 16.5px/1 var(--title); }
   .opt span { font: 500 11px/1 var(--text); color: var(--dim); display: flex; align-items: center; white-space: nowrap; }
-  .opt span .gem { width: 6px; height: 6px; margin: 0 4px 0 0; }
+  .opt span .gem { width: 9px; height: 8px; margin: 0 4px 0 0; }
   .opt.on span { color: #eaf5ff; }
   .opt.locked b, .opt.locked span { opacity: 0.6; }
   .opt.locked svg.i { width: 12px; height: 12px; margin-right: 3px; }
@@ -483,7 +483,7 @@
         <div class="btn green hidden" id="continueBtn"><span>Continua</span><small id="continueSub"></small></div>
         <div class="btn" id="playBtn"><svg class="i"><use href="#i-play"/></svg><span id="playTxt">Gioca</span></div>
       </div>
-      <div class="how">Raccogli i cristalli, costruisci la base, progetta i tuoi mech e distruggi il centro di comando nemico. La partita si salva da sola.</div>
+      <div class="how">Raccogli il cobalto, costruisci la base, progetta i tuoi mech e distruggi il centro di comando nemico. La partita si salva da sola.</div>
       <div id="dataBtn" class="hidden"></div>
     </div>
   </div>
@@ -514,10 +514,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612272102/js/main.js"></script>
+<script type="module" src="v202612272117/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612272102";
+  const mine = "202612272117";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

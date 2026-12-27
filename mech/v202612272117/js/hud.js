@@ -37,10 +37,10 @@ const WP_ROLE = {
   missili: 'Gittata lunga: colpisce per primo.',
 };
 const B_DESC = {
-  raffineria: 'Riceve i cristalli e costruisce i raccoglitori.',
+  raffineria: 'Riceve il cobalto e costruisce i raccoglitori.',
   fabbrica: 'Costruisce i mech.',
   laboratorio: 'Sblocca telaio pesante, missili e torretta di livello 3.',
-  torretta: 'Difende la base da sola. Si può potenziare.',
+  torretta: 'Difende la zona dove la metti, anche lontano dalla base.',
 };
 const CAP_TEXT =
   '<b>Limite dei mech</b>Puoi avere al massimo ' +
@@ -236,7 +236,7 @@ $('prodbar').addEventListener('click', (e) => {
     for (const b of sim.buildings) {
       if (b.team === ME && sim.cmd(ME, { c: 'cancel', bid: b.id, key: k }).ok) {
         snd.play('click');
-        note('Tolto dalla coda: cristalli restituiti', { key: 'prod' });
+        note('Tolto dalla coda: cobalto restituito', { key: 'prod' });
         break;
       }
     }
@@ -257,7 +257,7 @@ $('capInfo').addEventListener('click', () => $('capInfo').classList.add('hidden'
 
 // ---------------------------------------------------------------- riquadro della selezione (a sinistra)
 const btn = (a, ic, label, cls = '') =>
-  '<div class="btn ' + cls + '" data-a="' + a + '">' + icon(ic) + label + '</div>';
+  '<div class="btn ' + cls + '" data-a="' + a + '">' + (ic ? icon(ic) : '') + label + '</div>';
 function statRow(label, value, max, next) {
   const w = Math.round((value / max) * 100),
     w2 = next ? Math.round(((next - value) / max) * 100) : 0;
@@ -318,8 +318,17 @@ function buildingPanel(b) {
     body = '<ul class="unl"><li>Telaio pesante</li><li>Missili</li><li>Torretta di livello 3</li></ul>';
     if (b.done) main = btn('workshop', 'mech', 'Officina', 'gold');
   } else if (b.type === 'fabbrica' && b.done) {
-    sub += '<br>I mech nuovi vanno alla bandiera.';
     main = btn('flag', 'flag', 'Bandiera', 'gold');
+    if (G.sim.countBuildings(ME, 'fabbrica', true) > 1) {
+      // con più fabbriche si sceglie: una bandiera per tutte o una tutta sua
+      sub += '<br>I mech nuovi vanno alla bandiera:';
+      body =
+        '<div class="row seg">' +
+        btn('flagall', '', 'Comune', b.own ? '' : 'on') +
+        btn('flagown', '', 'Solo sua', b.own ? 'on' : '') +
+        '</div>';
+      sig += 'f' + b.own;
+    } else sub += '<br>I mech nuovi vanno alla bandiera.';
   } else if (b.type === 'centro') {
     sub += '<br>Se viene distrutto, la partita è persa.';
   } else if (b.type === 'raffineria' && b.done) {
@@ -347,36 +356,18 @@ function buildingPanel(b) {
 function refHarv() {
   return G.sim.harvCount(ME) + ' su ' + mine('raffineria').length * HARV_PER_REF;
 }
-function unitPanel(s) {
-  const m = s.mechs,
-    h = s.harv;
-  let title,
-    sub,
-    row = '';
-  if (m.length === 1 && !h.length) {
-    const u = m[0];
-    title = CHASSIS[u.ch].name + ' · ' + WEAPONS[u.wp].name;
-    sub = 'Integrità ' + Math.ceil(u.hp) + ' / ' + u.maxHp;
-  } else if (!m.length) {
-    title = h.length > 1 ? h.length + ' raccoglitori' : 'Raccoglitore';
-    sub = 'Tocca i cristalli per mandarli a raccogliere.';
-  } else {
-    title = m.length + ' mech selezionati';
-    sub = 'Terreno: si spostano. Nemico: lo attaccano.';
-  }
-  if (m.length) row = btn('stop', 'stop', 'Fermi');
-  return {
-    title,
-    sub,
-    body: '',
-    row,
-    sig: 'u' + m.length + ':' + h.length + (m.length === 1 ? m[0].id : ''),
-  };
+// a chi appartiene la bandiera che si sta spostando (solo se le fabbriche sono più d'una)
+export function flagScope(b) {
+  if (!b || G.sim.countBuildings(ME, 'fabbrica', true) < 2) return '';
+  return b.own ? ' di questa fabbrica' : ' di tutte le fabbriche';
 }
+// Il riquadro c'è solo per gli edifici: i mech si comandano toccando il campo, senza pulsanti di mezzo
 function updateSel() {
   const box = $('selinfo'),
     s = selected();
-  const none = !(s.mechs.length || s.harv.length || s.b) || G.placing || G.designOpen;
+  // acceso quando sono selezionati tutti
+  $('allBtn').classList.toggle('on', s.mechs.length > 0 && s.mechs.length === G.sim.mechCount(ME));
+  const none = !s.b || G.placing || G.designOpen;
   $('topstack').classList.toggle('low', !none);
   if (none) {
     if (selSig !== '') {
@@ -390,12 +381,12 @@ function updateSel() {
   if (G.flagMode) {
     p = {
       title: 'Bandiera',
-      sub: 'Tocca dove radunare i mech nuovi.',
+      sub: 'Tocca dove radunare i mech nuovi' + flagScope(G.sim.byId.get(G.flagMode)) + '.',
       body: '',
       row: btn('flagoff', 'x', 'Annulla'),
       sig: 'flag',
     };
-  } else p = s.b ? buildingPanel(s.b) : unitPanel(s);
+  } else p = buildingPanel(s.b);
   if (p.sig !== selSig) {
     selSig = p.sig;
     box.innerHTML =
@@ -430,9 +421,14 @@ $('selinfo').addEventListener('click', (e) => {
   if (a === 'none') {
     G.sel.clear();
     G.flagMode = 0;
-  } else if (a === 'stop') sim.cmd(ME, { c: 'stop', ids: s.mechs.map((u) => u.id) });
-  else if (a === 'flag' && b) G.flagMode = b.id;
+  } else if (a === 'flag' && b) G.flagMode = b.id;
   else if (a === 'flagoff') G.flagMode = 0;
+  else if ((a === 'flagall' || a === 'flagown') && b) {
+    sim.cmd(ME, { c: 'rallyMode', bid: b.id, own: a === 'flagown' });
+    // bandiera propria: si sceglie subito dove metterla
+    if (a === 'flagown') G.flagMode = b.id;
+    else note('Questa fabbrica segue la bandiera comune', { key: 'flag' });
+  }
   else if (a === 'workshop') openDesign();
   else if (a === 'up' && b) {
     const r = sim.cmd(ME, { c: 'upgrade', bid: b.id });
@@ -446,14 +442,14 @@ $('selinfo').addEventListener('click', (e) => {
   } else if (a === 'repair' && b) {
     const r = sim.cmd(ME, { c: 'repair', bid: b.id });
     if (b.hp >= b.maxHp) note('Edificio già integro', { key: 'fix' });
-    else if (r.ok && b.repair) note('Riparazione avviata: costa cristalli', { key: 'fix' });
+    else if (r.ok && b.repair) note('Riparazione avviata: costa cobalto', { key: 'fix' });
   } else if (a === 'sell' && b) {
     if (G.sellArm === b.id) {
       const r = sim.cmd(ME, { c: 'sell', bid: b.id });
       G.sellArm = 0;
       if (r.ok) {
         G.sel.clear();
-        note('Venduto: ' + r.refund + ' cristalli recuperati', { key: 'fix' });
+        note('Venduto: ' + r.refund + ' di cobalto recuperati', { key: 'fix' });
       }
     } else {
       G.sellArm = b.id;
@@ -509,7 +505,7 @@ $('buildmenu').addEventListener('click', (e) => {
   const type = el.dataset.t,
     cost = BUILDINGS[type].cost;
   if (G.sim.teams[ME].money < cost) {
-    note('Servono ' + cost + ' cristalli: aspetta i raccoglitori', { alert: true, key: 'build' });
+    note('Servono ' + cost + ' di cobalto: aspetta i raccoglitori', { alert: true, key: 'build' });
     snd.play('error');
     return;
   }
@@ -585,7 +581,7 @@ function updatePlacing() {
     T = G.sim.teams[ME];
   if (performance.now() - maskT > 500) computeMask(p.type);
   let r = G.sim.canPlace(ME, p.type, p.x, p.y);
-  if (r.ok && T.money < def.cost) r = { ok: false, reason: 'Cristalli insufficienti: servono ' + def.cost };
+  if (r.ok && T.money < def.cost) r = { ok: false, reason: 'Cobalto insufficiente: ne servono ' + def.cost };
   if (!r.ok && !anyOk) r.reason = 'Nessuno spazio libero vicino ai tuoi edifici';
   p.ok = r.ok;
   R.ghost = p;
@@ -826,7 +822,7 @@ $('dLab').addEventListener('click', () => {
     return;
   }
   if (G.sim.teams[ME].money < cost) {
-    note('Per il laboratorio servono ' + cost + ' cristalli', { alert: true, key: 'build' });
+    note('Per il laboratorio servono ' + cost + ' di cobalto', { alert: true, key: 'build' });
     snd.play('error');
     return;
   }

@@ -134,7 +134,7 @@ function canyon() {
   return m;
 }
 
-// ---------------------------------------------------------------- 3. Cuore di cristallo: il centro decide
+// ---------------------------------------------------------------- 3. Cuore di cobalto: il centro decide
 function cuore() {
   const m = blank();
   // archi di roccia attorno al grande campo centrale, con quattro ingressi larghi
@@ -195,7 +195,7 @@ export const MAPS = {
     },
   },
   cuore: {
-    name: 'Cuore di cristallo',
+    name: 'Cuore di cobalto',
     make: cuore,
     look: {
       ground: 0x9fb4bd,
