@@ -118,6 +118,11 @@ export class Sound {
         this._noise(0.22, 0.4 * vol, 900, 120);
         this._tone('sine', 150, 45, 0.2, 0.3 * vol);
         break;
+      case 'lame':
+        this._noise(0.1, 0.24 * vol, 5200, 1800, 3, 'bandpass');
+        this._tone('triangle', 1900, 700, 0.12, 0.12 * vol);
+        break;
+      case 'lanciamissili':
       case 'missili':
         this._noise(0.4, 0.2 * vol, 500, 2400, 2, 'bandpass');
         break;
@@ -189,6 +194,8 @@ const GAPS = {
   laser: 0.08,
   cannone: 0.09,
   missili: 0.12,
+  lanciamissili: 0.12,
+  lame: 0.09,
   centro: 0.09,
   torretta: 0.09,
   hit: 0.07,

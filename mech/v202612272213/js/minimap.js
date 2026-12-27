@@ -1,19 +1,23 @@
 // Progetto Mech - minimappa (ruotata come la visuale) e miniature delle mappe per la scelta del livello.
-import { N, buildMap, MAPS } from './maps.js';
+import { N, buildMap, setSize, MAPS, WATER, WOOD } from './maps.js';
 import { TEAM_CSS } from './gfx.js';
 
 const MW = 136,
   MH = 104;
-// per ogni punto della minimappa, la cella di mappa che rappresenta (-1 = fuori)
-const cellOf = new Int32Array(MW * MH);
-for (let py = 0; py < MH; py++) {
-  for (let px = 0; px < MW; px++) {
-    const a = ((px + 0.5) / MW) * 2 * N,
-      b = ((MH / 2 - py - 0.5) / MH) * 2 * N;
-    const x = Math.floor((a + b) / 2),
-      y = Math.floor((a - b) / 2);
-    cellOf[py * MW + px] = x >= 0 && y >= 0 && x < N && y < N ? y * N + x : -1;
-  }
+// per ogni punto della minimappa, la cella di mappa che rappresenta (-1 = fuori); una tabella per grandezza
+const cells = {};
+function cellTable() {
+  if (cells[N]) return cells[N];
+  const t = (cells[N] = new Int32Array(MW * MH));
+  for (let py = 0; py < MH; py++)
+    for (let px = 0; px < MW; px++) {
+      const a = ((px + 0.5) / MW) * 2 * N,
+        b = ((MH / 2 - py - 0.5) / MH) * 2 * N;
+      const x = Math.floor((a + b) / 2),
+        y = Math.floor((a - b) / 2);
+      t[py * MW + px] = x >= 0 && y >= 0 && x < N && y < N ? y * N + x : -1;
+    }
+  return t;
 }
 // da coordinate di mappa a punti del disegno (che è grande il doppio)
 function pos(x, y) {
@@ -29,7 +33,11 @@ const img = tctx.createImageData(MW, MH);
 function terrain(ctx, m, look, vis, explored) {
   const d = img.data,
     g = look.mini,
-    rk = look.miniRock;
+    rk = look.miniRock,
+    cellOf = cellTable(),
+    hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255],
+    wa = hex(look.water || 0),
+    tr = hex(look.tree || 0);
   for (let i = 0; i < MW * MH; i++) {
     const c = cellOf[i];
     let r = 0,
@@ -39,10 +47,8 @@ function terrain(ctx, m, look, vis, explored) {
     if (c >= 0) {
       a = 240;
       if (m.rock[c]) {
-        r = rk[0];
-        gg = rk[1];
-        b = rk[2];
-      } else if (m.crystal[c] > 0) {
+        [r, gg, b] = m.rock[c] === WATER ? wa : m.rock[c] === WOOD ? tr : rk;
+      } else if (m.crystal[c] > 0 && (!explored || explored[c])) {
         r = 60;
         gg = 110;
         b = 255;
@@ -50,6 +56,11 @@ function terrain(ctx, m, look, vis, explored) {
         r = g[0];
         gg = g[1];
         b = g[2];
+        if (m.hgt[c] >= 1) {
+          r = r * 1.18 + 14;
+          gg = gg * 1.18 + 14;
+          b = b * 1.18 + 14;
+        }
       }
       const k = !vis || vis[c] ? 1 : explored[c] ? 0.6 : 0.28;
       r = r * k + (1 - k) * 16;
@@ -127,7 +138,7 @@ export class Minimap {
       sim = G.sim,
       T = sim.teams[ME],
       fog = R.fogEnabled;
-    terrain(ctx, sim, MAPS[sim.mapId].look, fog ? T.vis : null, T.explored);
+    terrain(ctx, sim, MAPS[sim.mapId].look, fog ? T.vis : null, fog ? T.explored : null);
     for (const b of sim.buildings) {
       if (b.team !== ME && fog && !T.known.has(b.id)) continue;
       const [x, y] = pos(b.x, b.y);
@@ -136,7 +147,7 @@ export class Minimap {
     for (const u of sim.units) {
       if (u.team !== ME && fog && !T.vis[Math.floor(u.y) * N + Math.floor(u.x)]) continue;
       const [x, y] = pos(u.x, u.y);
-      ctx.fillStyle = u.team === ME ? (G.sel.has(u.id) ? '#ffffff' : '#7cc4ff') : '#ff6a4a';
+      ctx.fillStyle = u.team === ME ? (G.sel.has(u.id) ? '#ffffff' : '#7cc4ff') : TEAM_CSS[u.team];
       ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
     }
     // bandiera della fabbrica selezionata
@@ -185,7 +196,9 @@ export class Minimap {
 // miniatura di una mappa per la scelta del livello: terreno, cristalli e le due basi
 const thumbMaps = {};
 export function drawMapThumb(canvas, mapId) {
-  const m = thumbMaps[mapId] || (thumbMaps[mapId] = buildMap(mapId));
+  const size = N,
+    m = thumbMaps[mapId] || (thumbMaps[mapId] = buildMap(mapId));
+  setSize(m.n);
   canvas.width = MW * 2;
   canvas.height = 153; // 16:9, la mappa sta al centro
   const ctx = canvas.getContext('2d');
@@ -196,11 +209,13 @@ export function drawMapThumb(canvas, mapId) {
   off.width = MW * 2;
   off.height = MH * 2;
   const octx = off.getContext('2d');
-  terrain(octx, m, MAPS[mapId].look, null, null);
+  // la miniatura mostra il terreno, non dove sta il cobalto
+  terrain(octx, { ...m, crystal: [] }, MAPS[mapId].look, null, null);
   m.bases.forEach((b, t) => {
     const [x, y] = pos(b.gx + 2, b.gy + 2);
     square(octx, x, y, 11, TEAM_CSS[t]);
   });
   const k = 153 / (MH * 2);
   ctx.drawImage(off, (canvas.width - MW * 2 * k) / 2, 0, MW * 2 * k, 153);
+  setSize(size); // la partita in corso può avere un'altra grandezza
 }

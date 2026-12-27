@@ -1,9 +1,15 @@
 // Progetto Mech - modelli e immagini generati dal codice (nessun file esterno).
 import * as THREE from '../vendor/three.module.js';
 import { N, makeRng } from './sim.js';
+import { MARGIN as GROUND_MARGIN } from './terrain.js';
 
-export const TEAM_COLORS = [0x1e8fff, 0xff4a2e];
-export const TEAM_CSS = ['#3aa0ff', '#ff5a3c'];
+export const TEAM_COLORS = [0x1e8fff, 0xff4a2e, 0xffc02a];
+export const TEAM_CSS = ['#3aa0ff', '#ff5a3c', '#ffc02a'];
+// il colore dell'avversario è quello della sua tribù
+export function setTeamColor(t, hex) {
+  TEAM_COLORS[t] = hex;
+  TEAM_CSS[t] = '#' + hex.toString(16).padStart(6, '0');
+}
 export const WEAPON_COLORS = {
   mitra: 0xffd36b,
   laser: 0xff58e6,
@@ -11,6 +17,8 @@ export const WEAPON_COLORS = {
   missili: 0xffb060,
   centro: 0xfff0a0,
   torretta: 0xfff0a0,
+  lanciamissili: 0xffb060,
+  lame: 0xffa040,
 };
 
 const WHITE = 0xeef1f3,
@@ -92,6 +100,7 @@ export const MECH_DIM = {
   leggero: { s: 0.86, hipY: 0.5, legZ: 0.21, wz: 0.3, wy: 0.26, muzzle: 0.55, h: 1.15 },
   medio: { s: 1.0, hipY: 0.6, legZ: 0.27, wz: 0.43, wy: 0.3, muzzle: 0.68, h: 1.4 },
   pesante: { s: 1.22, hipY: 0.72, legZ: 0.36, wz: 0.6, wy: 0.36, muzzle: 0.85, h: 1.75 },
+  volante: { s: 0.9, hipY: 0.42, legZ: 0.24, wz: 0.34, wy: 0.24, muzzle: 0.6, h: 1.1 },
 };
 export const LEG_L1 = 0.36,
   LEG_L2 = 0.4;
@@ -116,6 +125,23 @@ export function mechHip(ch) {
   const g = new GB(),
     d = MECH_DIM[ch],
     s = d.s;
+  if (ch === 'volante') {
+    // telaio a croce con quattro motori: niente gambe
+    g.tbox(0.62, 0.16, 0.42, 0.85, 0.8, { p: [0, -0.02, 0], c: LIGHT });
+    g.box(0.5, 0.06, 0.46, { p: [0, 0.05, 0], team: 1 });
+    for (const x of [-1, 1])
+      for (const z of [-1, 1]) {
+        g.box(0.46, 0.07, 0.1, { p: [x * 0.3, 0, z * 0.32], r: [0, x * z * -0.7, 0], c: DARK });
+        g.cyl(0.25, 0.22, 0.14, 8, { p: [x * 0.5, 0.02, z * 0.52], c: WHITE });
+        g.cyl(0.2, 0.2, 0.02, 8, { p: [x * 0.5, 0.1, z * 0.52], c: BLACK });
+        g.box(0.36, 0.02, 0.05, { p: [x * 0.5, 0.12, z * 0.52], r: [0, x + z, 0], c: STEEL });
+        g.cyl(0.13, 0.19, 0.08, 8, { p: [x * 0.5, -0.09, z * 0.52], c: 0x8ff0ff, glow: 1 });
+        g.cyl(0.255, 0.255, 0.04, 8, { p: [x * 0.5, 0.05, z * 0.52], team: 1 });
+      }
+    g.box(0.1, 0.1, 0.2, { p: [0.34, -0.02, 0], team: 1, glow: 1 });
+    for (const z of [-1, 1]) g.box(0.4, 0.04, 0.04, { p: [0, -0.2, z * 0.18], c: DARK });
+    return g.build();
+  }
   g.tbox(0.34 * s, 0.2 * s, d.legZ * 2 - 0.12, 0.8, 0.9, { p: [0, 0, 0], c: DARK });
   g.cyl(0.13 * s, 0.16 * s, 0.1 * s, 8, { p: [0, 0.12 * s, 0], c: STEEL });
   g.box(0.12 * s, 0.14 * s, d.legZ * 2 + 0.1, { p: [0, -0.01, 0], c: BLACK });
@@ -148,6 +174,23 @@ function addWeapon(g, wp, d) {
       g.tube(0.075 * s, 0.56 * s, 8, { p: [0.4 * s, y, z], c: DARK });
       g.tube(0.11 * s, 0.14 * s, 8, { p: [0.66 * s, y, z], c: BLACK });
       g.tube(0.095 * s, 0.07 * s, 8, { p: [0.22 * s, y, z], c: 0xffa040 });
+    } else if (wp === 'lame') {
+      // braccio con una lunga lama incandescente
+      g.box(0.3 * s, 0.13 * s, 0.13 * s, { p: [0.06 * s, y, z], c: DARK });
+      g.cyl(0.1 * s, 0.1 * s, 0.16 * s, 8, { p: [0.2 * s, y, z], r: [Math.PI / 2, 0, 0], c: STEEL });
+      g.box(0.62 * s, 0.17 * s, 0.05 * s, { p: [0.54 * s, y - 0.02 * s, z], r: [0, 0, -0.12], c: LIGHT });
+      g.box(0.66 * s, 0.045 * s, 0.06 * s, {
+        p: [0.55 * s, y - 0.11 * s, z],
+        r: [0, 0, -0.12],
+        c: 0xff8a2a,
+        glow: 1,
+      });
+      g.tbox(0.05 * s, 0.2 * s, 0.17 * s, 0.05, 0.3, {
+        p: [0.92 * s, y - 0.07 * s, z],
+        r: [0, 0, -Math.PI / 2],
+        c: 0xffb060,
+        glow: 0.6,
+      });
     } else {
       // missili
       const a = 0.28;
@@ -173,7 +216,13 @@ function addWeapon(g, wp, d) {
 export function mechUpper(ch, wp) {
   const g = new GB(),
     d = MECH_DIM[ch];
-  if (ch === 'leggero') {
+  if (ch === 'volante') {
+    g.tbox(0.6, 0.26, 0.4, 0.7, 0.7, { p: [0.03, 0.2, 0], c: WHITE }, 0.04);
+    g.box(0.07, 0.1, 0.26, { p: [0.29, 0.21, 0], team: 1, glow: 1 });
+    g.box(0.26, 0.05, 0.26, { p: [-0.02, 0.35, 0], team: 1 });
+    g.box(0.24, 0.14, 0.3, { p: [-0.32, 0.2, 0], c: DARK });
+    g.tbox(0.18, 0.26, 0.04, 0.5, 1, { p: [-0.38, 0.4, 0], team: 1 });
+  } else if (ch === 'leggero') {
     g.tbox(0.56, 0.34, 0.44, 0.72, 0.8, { p: [0.02, 0.24, 0], c: WHITE }, 0.04);
     g.box(0.3, 0.06, 0.3, { p: [0, 0.44, 0], team: 1 });
     g.box(0.06, 0.13, 0.3, { p: [0.29, 0.27, 0], team: 1, glow: 1 });
@@ -463,7 +512,10 @@ export function buildingModels() {
       parts: [{ geo: ring.build(), pivot: [0, 1.82, 0], kind: 'spin', speed: 1.6, tilt: 0.3 }],
     };
   }
-  for (let lvl = 1; lvl <= 3; lvl++) M[lvl === 1 ? 'torretta' : 'torretta' + lvl] = turretModel(lvl);
+  for (let lvl = 1; lvl <= 3; lvl++) {
+    M['torretta' + (lvl > 1 ? lvl : '')] = turretModel(lvl);
+    M['lanciamissili' + (lvl > 1 ? lvl : '')] = rocketModel(lvl);
+  }
   return M;
 }
 
@@ -525,6 +577,51 @@ function turretModel(lvl) {
   };
 }
 
+// ---- torre missilistica (2x2): traliccio alto con due cassoni di missili puntati verso il cielo
+function rocketModel(lvl) {
+  const g = new GB(),
+    n = lvl - 1,
+    H = 1.0 + n * 0.16;
+  g.tbox(1.7, 0.2, 1.7, 0.94, 0.94, { p: [0, 0.1, 0], c: 0x8a8f93 });
+  hazard(g, 1.3, 0, 0.2, 0.8);
+  for (const x of [-1, 1])
+    for (const z of [-1, 1])
+      g.box(0.13, H, 0.13, { p: [x * 0.42, 0.2 + H / 2, z * 0.42], r: [z * -0.14, 0, x * 0.14], c: STEEL });
+  g.box(0.9, 0.08, 0.9, { p: [0, 0.2 + H * 0.5, 0], c: DARK });
+  g.tbox(0.7, 0.34, 0.7, 0.8, 0.8, { p: [0, 0.38, 0], c: WHITE });
+  g.cyl(0.46, 0.5, 0.12, 8, { p: [0, 0.22 + H, 0], team: 1 });
+  if (lvl >= 2) for (const z of [-1, 1]) g.box(1.3, 0.5, 0.08, { p: [0, 0.42, z * 0.72], c: YELLOW });
+  const head = new GB(),
+    a = 0.42,
+    k = 1 + n * 0.1;
+  head.cyl(0.3, 0.36, 0.16, 8, { p: [0, 0.08, 0], c: DARK });
+  head.box(0.3, 0.3, 0.24, { p: [-0.05, 0.26, 0], c: LIGHT });
+  head.box(0.06, 0.08, 0.16, { p: [0.12, 0.3, 0], team: 1, glow: 1 });
+  for (const z of [-1, 1]) {
+    head.box(0.86 * k, 0.4 * k, 0.4 * k, { p: [0, 0.42, z * 0.36 * k], r: [0, 0, a], c: WHITE });
+    head.box(0.5 * k, 0.42 * k, 0.42 * k, { p: [-0.05, 0.4, z * 0.36 * k], r: [0, 0, a], team: 1 });
+    const fx = Math.cos(a) * 0.44 * k,
+      fy = Math.sin(a) * 0.44 * k;
+    for (const u of [-1, 1])
+      for (const v of [-1, 1])
+        head.box(0.05, 0.13, 0.13, {
+          p: [fx - v * 0.04, 0.42 + fy + v * 0.09 * k, (z * 0.36 + u * 0.09) * k],
+          r: [0, 0, a],
+          c: 0xff5030,
+          glow: 0.7,
+        });
+  }
+  if (lvl >= 3) {
+    head.box(0.04, 0.5, 0.04, { p: [-0.34, 0.7, 0], c: DARK });
+    head.box(0.08, 0.08, 0.08, { p: [-0.34, 0.98, 0], c: 0xff4030, glow: 1 });
+  }
+  return {
+    body: g.build(),
+    height: 1.9 + n * 0.2,
+    parts: [{ geo: head.build(), pivot: [0, 0.26 + H, 0], kind: 'aim', muzzle: 0.5, my: 0.7 }],
+  };
+}
+
 // bandiera del punto di raccolta di una fabbrica
 export function flagGeometry() {
   const g = new GB();
@@ -536,92 +633,10 @@ export function flagGeometry() {
   return g.build();
 }
 
-// ---------------------------------------------------------------- rocce e cristalli
-export function rockGeometry(rock) {
-  const rng = makeRng(77),
-    P = [],
-    C = [];
-  const side = new THREE.Color(0x3d3632),
-    side2 = new THREE.Color(0x2b2624),
-    top = new THREE.Color(0x6e6258),
-    top2 = new THREE.Color(0x857768);
-  const isRock = (x, y) => x >= 0 && y >= 0 && x < N && y < N && rock[y * N + x] === 1;
-  const tri = (a, b, c, col) => {
-    P.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) C.push(col.r, col.g, col.b);
-  };
-  function chunk(cx, cz, R, H) {
-    const n = 5 + Math.floor(rng() * 3),
-      rot = rng() * 6.28,
-      tr = 0.5 + rng() * 0.28;
-    const ox = (rng() - 0.5) * R * 0.3,
-      oz = (rng() - 0.5) * R * 0.3,
-      slope = (rng() - 0.5) * 0.5 * H;
-    const b = [],
-      t = [];
-    for (let i = 0; i < n; i++) {
-      const a = rot + (i / n) * 6.283,
-        rr = R * (0.8 + rng() * 0.4);
-      b.push([cx + Math.cos(a) * rr, -0.1, cz + Math.sin(a) * rr]);
-      t.push([
-        cx + ox + Math.cos(a) * rr * tr,
-        H + Math.cos(a) * slope * 0.5 + (rng() - 0.5) * 0.12,
-        cz + oz + Math.sin(a) * rr * tr,
-      ]);
-    }
-    const tc = [cx + ox, H + 0.05, cz + oz];
-    const k = rng();
-    const cs = side.clone().lerp(side2, rng()),
-      ct = top.clone().lerp(top2, k);
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const shade = cs.clone().multiplyScalar(0.85 + rng() * 0.3);
-      tri(b[i], t[i], b[j], shade);
-      tri(b[j], t[i], t[j], shade);
-      tri(t[i], tc, t[j], ct);
-    }
-  }
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      if (!rock[y * N + x]) continue;
-      let nb = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (isRock(x + dx, y + dy)) nb++;
-      const inner = nb >= 9;
-      chunk(
-        x + 0.5 + (rng() - 0.5) * 0.3,
-        y + 0.5 + (rng() - 0.5) * 0.3,
-        inner ? 0.95 : 0.72,
-        inner ? 1.1 + rng() * 1.1 : 0.5 + rng() * 0.7,
-      );
-    }
-  // bordo dell'altopiano, fuori dalla zona giocabile
-  for (let i = -2; i < N + 2; i += 1)
-    for (let k = 0; k < 2; k++) {
-      for (const s of [0, 1, 2, 3]) {
-        if (rng() < 0.22) continue;
-        const d = -0.9 - k * 1.5 - rng() * 0.7,
-          t = i + rng();
-        const x = s === 0 ? t : s === 1 ? t : s === 2 ? d : N - d,
-          z = s === 0 ? d : s === 1 ? N - d : t;
-        chunk(x, z, 0.75 + rng() * 0.6, 0.35 + rng() * 0.9 + k * 0.3);
-      }
-    }
-  // sassi sparsi (solo decorativi, bassi)
-  for (let i = 0; i < 260; i++) {
-    const x = rng() * N,
-      z = rng() * N;
-    if (isRock(Math.floor(x), Math.floor(z))) continue;
-    chunk(x, z, 0.1 + rng() * 0.16, 0.05 + rng() * 0.09);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
+// ---------------------------------------------------------------- cobalto
 export function crystalGeometry() {
   const g = new GB();
+  g.cyl(0.62, 0.62, 0.01, 8, { p: [0, 0.045, 0], c: 0x232b40 }); // terra scura attorno
   // cobalto: colonna di roccia scura a sei lati, spezzata, con la vena blu accesa in cima
   g.cyl(0.21, 0.24, 0.42, 6, { p: [0, 0.21, 0], c: 0x27304a, glow: 0 });
   g.cyl(0.215, 0.215, 0.09, 6, { p: [0, 0.465, 0], c: 0x1f4dff, glow: 0.85 });
@@ -647,7 +662,135 @@ function canvas(w, h) {
 }
 
 // Trama del terreno ripetuta: sabbia calda con crepe, lastre e sassolini.
-export function groundDetailTexture() {
+const detailCache = {};
+export function groundDetailTexture(style = 'sabbia') {
+  if (!detailCache[style]) detailCache[style] = PAINT[style] ? paintGround(PAINT[style]) : sandTexture();
+  return detailCache[style];
+}
+// Terreni dipinti: colore di fondo, macchie, fili d'erba o venature, dettagli sparsi.
+const PAINT = {
+  erba: {
+    base: '#7fb052',
+    spots: ['rgba(150,196,92,0.35)', 'rgba(70,122,48,0.3)', 'rgba(176,186,96,0.22)'],
+    blades: ['rgba(58,112,40,0.5)', 'rgba(168,214,108,0.5)', 'rgba(96,150,58,0.5)'],
+    dots: ['#fff6d8', '#ffe27a', '#f4b8d8', '#8a7a58'],
+    n: 90,
+  },
+  neve: {
+    base: '#e3ebf4',
+    spots: ['rgba(255,255,255,0.6)', 'rgba(168,190,216,0.35)', 'rgba(196,212,232,0.4)'],
+    waves: 'rgba(150,176,206,0.35)',
+    dots: ['#8f9aa8', '#ffffff', '#b4c2d2'],
+    n: 60,
+  },
+  cenere: {
+    base: '#8a7d82',
+    spots: ['rgba(56,48,54,0.35)', 'rgba(164,150,152,0.25)', 'rgba(96,80,84,0.35)'],
+    cracks: ['rgba(38,30,34,0.7)', 'rgba(255,150,70,0.35)'],
+    dots: ['#3c3438', '#aca0a2', '#584c50'],
+    n: 160,
+  },
+};
+function paintGround(T) {
+  const S = 1024,
+    c = canvas(S, S),
+    x = c.getContext('2d'),
+    rng = makeRng(31);
+  x.fillStyle = T.base;
+  x.fillRect(0, 0, S, S);
+  const wrap = (fn) => {
+    for (const ox of [-S, 0, S])
+      for (const oy of [-S, 0, S]) {
+        x.save();
+        x.translate(ox, oy);
+        fn();
+        x.restore();
+      }
+  };
+  for (let i = 0; i < 110; i++) {
+    const px = rng() * S,
+      py = rng() * S,
+      r = 30 + rng() * 110,
+      col = T.spots[Math.floor(rng() * T.spots.length)];
+    wrap(() => {
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      x.fillStyle = g;
+      x.fillRect(px - r, py - r, r * 2, r * 2);
+    });
+  }
+  if (T.blades)
+    for (let i = 0; i < 5200; i++) {
+      // ciuffi d'erba
+      const px = rng() * S,
+        py = rng() * S,
+        h = 5 + rng() * 9;
+      x.strokeStyle = T.blades[Math.floor(rng() * T.blades.length)];
+      x.lineWidth = 1.2 + rng();
+      x.beginPath();
+      x.moveTo(px, py);
+      x.lineTo(px + (rng() - 0.5) * 7, py - h);
+      x.stroke();
+    }
+  if (T.waves)
+    for (let i = 0; i < 70; i++) {
+      // neve increspata dal vento
+      const px = rng() * S,
+        py = rng() * S,
+        w = 40 + rng() * 120;
+      wrap(() => {
+        x.strokeStyle = T.waves;
+        x.lineWidth = 2 + (i % 3);
+        x.lineCap = 'round';
+        x.beginPath();
+        x.moveTo(px, py);
+        x.quadraticCurveTo(px + w / 2, py - 10 - (i % 5) * 3, px + w, py + 4);
+        x.stroke();
+      });
+    }
+  if (T.cracks)
+    for (let i = 0; i < 34; i++) {
+      let px = rng() * S,
+        py = rng() * S,
+        a = rng() * 6.28;
+      const pts = [[px, py]];
+      for (let k = 0; k < 12; k++) {
+        a += (rng() - 0.5) * 1.4;
+        px += Math.cos(a) * 18;
+        py += Math.sin(a) * 18;
+        pts.push([px, py]);
+      }
+      wrap(() => {
+        for (const [col, w] of [
+          [T.cracks[0], 3.5],
+          [T.cracks[1], i % 4 ? 0 : 1.6],
+        ]) {
+          if (!w) continue;
+          x.strokeStyle = col;
+          x.lineWidth = w;
+          x.beginPath();
+          pts.forEach((p, k) => (k ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])));
+          x.stroke();
+        }
+      });
+    }
+  for (let i = 0; i < T.n; i++) {
+    const px = 8 + rng() * (S - 16),
+      py = 8 + rng() * (S - 16),
+      r = 1.6 + rng() * 2.6;
+    x.fillStyle = T.dots[Math.floor(rng() * T.dots.length)];
+    x.beginPath();
+    x.arc(px, py, r, 0, 6.283);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function sandTexture() {
   const S = 1024,
     c = canvas(S, S),
     x = c.getContext('2d'),
@@ -764,7 +907,6 @@ export function groundDetailTexture() {
 
 // Mappa grande del terreno: variazioni di colore, ombra ai piedi delle rocce, terra scura sotto i cristalli,
 // piazzali chiari attorno alle basi. Valore 128 = neutro (viene moltiplicata per 2).
-export const GROUND_MARGIN = 6;
 export function groundMacroTexture(map) {
   const S = 512,
     G = N + GROUND_MARGIN * 2,
@@ -800,23 +942,11 @@ export function groundMacroTexture(map) {
     x.fillStyle = g;
     x.fillRect(px - r, py - r, r * 2, r * 2);
   }
-  // terra bruciata sotto i cristalli
-  for (const f of map.fields)
-    for (const i of f.cells) {
-      const px = W((i % N) + 0.5),
-        py = W(((i / N) | 0) + 0.5),
-        r = 1.5 * k;
-      const g = x.createRadialGradient(px, py, 0, px, py, r);
-      g.addColorStop(0, 'rgba(34,40,58,0.9)');
-      g.addColorStop(0.6, 'rgba(40,48,66,0.55)');
-      g.addColorStop(1, 'rgba(56,62,76,0)');
-      x.fillStyle = g;
-      x.fillRect(px - r, py - r, r * 2, r * 2);
-    }
   // ombra morbida ai piedi delle rocce: maschera sfocata a mano (ctx.filter non c'è ovunque)
   const img = x.getImageData(0, 0, S, S),
     d = img.data;
-  let m = new Float32Array(S * S);
+  let m = new Float32Array(S * S),
+    wet = new Float32Array(S * S); // rive: terra chiara attorno all'acqua
   for (let py = 0; py < S; py++)
     for (let px = 0; px < S; px++) {
       const wx = px / k - GROUND_MARGIN,
@@ -828,7 +958,11 @@ export function groundMacroTexture(map) {
         ? wx < -0.8 || wy < -0.8 || wx > N + 0.8 || wy > N + 0.8
           ? 1
           : 0
-        : map.rock[cy * N + cx];
+        : map.rock[cy * N + cx] && map.rock[cy * N + cx] !== 3
+          ? 1
+          : 0;
+      const q = Math.max(0, Math.min(N - 1, cy)) * N + Math.max(0, Math.min(N - 1, cx));
+      if (map.rock[q] === 3) wet[py * S + px] = 1;
     }
   const blur = (src, R) => {
     const tmp = new Float32Array(S * S),
@@ -852,11 +986,27 @@ export function groundMacroTexture(map) {
     return out;
   };
   m = blur(blur(m, 5), 4);
+  wet = blur(blur(wet, 4), 3);
+  const lava = map.look && map.look.lava;
+  // cima degli altipiani più chiara, così si capisce a colpo d'occhio che sta in alto
+  let up = new Float32Array(S * S);
+  for (let py = 0; py < S; py++)
+    for (let px = 0; px < S; px++) {
+      const cx = Math.floor(px / k - GROUND_MARGIN),
+        cy = Math.floor(py / k - GROUND_MARGIN);
+      if (cx >= 0 && cy >= 0 && cx < N && cy < N) up[py * S + px] = Math.min(1, map.hgt[cy * N + cx] / 2);
+    }
+  up = blur(up, 3);
   for (let i = 0; i < S * S; i++) {
     const a = Math.min(1, m[i] * 1.5) * 0.5;
     d[i * 4] *= 1 - a;
     d[i * 4 + 1] *= 1 - a * 1.05;
     d[i * 4 + 2] *= 1 - a * 0.95;
+    for (let c = 0; c < 3; c++) d[i * 4 + c] += (210 - c * 6 - d[i * 4 + c]) * up[i] * 0.6;
+    const w = Math.min(1, wet[i] * 2);
+    d[i * 4] += ((lava ? 70 : 205) - d[i * 4]) * w * 0.7;
+    d[i * 4 + 1] += ((lava ? 40 : 176) - d[i * 4 + 1]) * w * 0.7;
+    d[i * 4 + 2] += ((lava ? 36 : 140) - d[i * 4 + 2]) * w * 0.7;
   }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);

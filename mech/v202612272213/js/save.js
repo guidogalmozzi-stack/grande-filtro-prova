@@ -1,12 +1,13 @@
 // Progetto Mech - salvataggio automatico.
 // La partita si scrive nella memoria del browser (localStorage) come testo JSON.
 // Tutte le chiavi cominciano con "pm-": sullo stesso indirizzo vive un altro gioco, che non va toccato.
-import { Sim, SAVE_VERSION } from './sim.js';
+import { Sim, SAVE_VERSION, CHASSIS } from './sim.js';
 import { AI } from './ai.js';
 
 const KEY_MATCH = 'pm-partita',
   KEY_PROGRESS = 'pm-progressi',
-  KEY_PREFS = 'pm-preferenze';
+  KEY_PREFS = 'pm-preferenze',
+  KEY_STYLE = 'pm-stile';
 
 function read(key) {
   let t = null;
@@ -74,10 +75,30 @@ export function clearMatch() {
   remove(KEY_MATCH);
 }
 
+// ---------- come gioca il giocatore: lo usano gli avversari che imparano (livelli finali)
+export const loadStyle = () => read(KEY_STYLE);
+export function learnStyle(sim, me) {
+  if (sim.time < 90) return;
+  const old = read(KEY_STYLE) || { n: 0, ch: {}, wp: {}, turrets: 0, refs: 0, attack: 0 },
+    T = sim.teams[me],
+    keep = 0.6, // le partite recenti contano di più
+    out = { n: old.n * keep + T.stats.built, ch: {}, wp: {} };
+  for (const k of new Set([...Object.keys(T.stats.mix), ...Object.keys(old.ch), ...Object.keys(old.wp)])) {
+    const v = ((old.ch[k] || old.wp[k] || 0) * keep + (T.stats.mix[k] || 0)).toFixed(1);
+    out[CHASSIS[k] ? 'ch' : 'wp'][k] = +v;
+  }
+  const mix = (a, b) => +(old.n ? a * 0.5 + b * 0.5 : b).toFixed(1);
+  out.turrets = mix(old.turrets, T.peak.turrets);
+  out.refs = mix(old.refs, T.peak.refs);
+  out.attack = T.firstHit ? Math.round(mix(old.attack || T.firstHit, T.firstHit)) : old.attack;
+  write(KEY_STYLE, out);
+}
+
 // ---------- progressi (livelli sbloccati) e preferenze (musica, effetti)
 export function loadProgress() {
   const p = read(KEY_PROGRESS);
-  return { unlocked: Math.max(1, (p && p.unlocked) | 0), won: (p && p.won) | 0, best: (p && p.best) || {} };
+  // chi aveva vinto l'ultimo livello prima che ne arrivassero di nuovi trova aperto il successivo
+  return { unlocked: Math.max(1, (p && p.unlocked) | 0, ((p && p.won) | 0) + 1), won: (p && p.won) | 0, best: (p && p.best) || {} };
 }
 export function saveProgress(p) {
   write(KEY_PROGRESS, p);

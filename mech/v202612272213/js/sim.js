@@ -2,17 +2,19 @@
 // Nessuna dipendenza da grafica o pagina: gira uguale nel browser e in node.
 // Deterministica: stesso seme e stessi comandi = stessa partita.
 
-import { N, buildMap } from './maps.js';
-export { N, buildMap };
+import { N, buildMap, setSize } from './maps.js';
+export { N, buildMap, setSize };
 export const TICK = 0.05; // secondi per passo di simulazione
 export const CAP = 20; // limite di mech per squadra
 export const HARV_PER_REF = 2; // raccoglitori per raffineria
 
-// Classi di corazza: 0 leggero, 1 medio, 2 pesante, 3 edificio
+// Classi di corazza: 0 leggero, 1 medio, 2 pesante, 3 edificio, 4 volante
 export const CHASSIS = {
   leggero: { name: 'Leggero', hp: 90, speed: 3.0, cost: 65, armor: 0, r: 0.42, lab: false },
   medio: { name: 'Medio', hp: 200, speed: 2.2, cost: 100, armor: 1, r: 0.52, lab: false },
   pesante: { name: 'Pesante', hp: 420, speed: 1.6, cost: 160, armor: 2, r: 0.66, lab: true },
+  // vola sopra rocce, acqua e dirupi: caro da produrre, e prima va ricercato in laboratorio
+  volante: { name: 'Volante', hp: 115, speed: 3.2, cost: 130, armor: 4, r: 0.44, lab: true, tech: 'volo', fly: true },
 };
 export const WEAPONS = {
   mitra: {
@@ -21,7 +23,7 @@ export const WEAPONS = {
     cd: 0.2,
     range: 4.5,
     cost: 40,
-    mult: [1.5, 1.0, 0.5, 0.35],
+    mult: [1.5, 1.0, 0.5, 0.35, 1.3],
     speed: 0,
     lab: false,
   },
@@ -31,7 +33,7 @@ export const WEAPONS = {
     cd: 0.8,
     range: 5.5,
     cost: 50,
-    mult: [0.65, 1.5, 0.7, 0.7],
+    mult: [0.65, 1.5, 0.7, 0.7, 0.8],
     speed: 0,
     lab: false,
   },
@@ -41,7 +43,7 @@ export const WEAPONS = {
     cd: 1.5,
     range: 5.5,
     cost: 60,
-    mult: [0.5, 0.9, 1.6, 1.5],
+    mult: [0.5, 0.9, 1.6, 1.5, 0.35],
     speed: 18,
     lab: false,
   },
@@ -51,13 +53,27 @@ export const WEAPONS = {
     cd: 2.4,
     range: 8.5,
     cost: 60,
-    mult: [0.7, 1.1, 1.2, 1.3],
+    mult: [0.7, 1.1, 1.2, 1.3, 1.5],
     speed: 10,
     lab: true,
   },
+  // arma da contatto: devastante da vicino, ma bisogna arrivarci; chi vola è fuori portata
+  lame: {
+    name: 'Lame',
+    dmg: 40,
+    cd: 0.8,
+    range: 1.5,
+    cost: 45,
+    mult: [1.3, 1.2, 1.1, 1.3, 0],
+    speed: 0,
+    lab: false,
+    run: 1.3, // chi le porta corre di più
+  },
 };
-export const CH_KEYS = ['leggero', 'medio', 'pesante'];
-export const WP_KEYS = ['mitra', 'laser', 'cannone', 'missili'];
+export const CH_KEYS = ['leggero', 'medio', 'pesante', 'volante'];
+export const WP_KEYS = ['mitra', 'laser', 'cannone', 'missili', 'lame'];
+// ricerche del laboratorio
+export const RESEARCH = { volo: { name: 'Volo', cost: 200, time: 35 } };
 
 export const BUILDINGS = {
   centro: {
@@ -67,7 +83,7 @@ export const BUILDINGS = {
     cost: 0,
     time: 0,
     sight: 11,
-    gun: { dmg: 12, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1] },
+    gun: { dmg: 12, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
   },
   raffineria: { name: 'Raffineria', size: 3, hp: 700, cost: 200, time: 14, sight: 8 },
   fabbrica: { name: 'Fabbrica', size: 3, hp: 700, cost: 150, time: 12, sight: 8 },
@@ -79,19 +95,40 @@ export const BUILDINGS = {
     cost: 220,
     time: 12,
     sight: 10,
-    gun: { dmg: 20, cd: 0.5, range: 9, mult: [1.1, 1, 0.9, 1] },
+    turret: true,
+    gun: { dmg: 20, cd: 0.5, range: 9, mult: [1.1, 1, 0.9, 1, 0.8] },
+  },
+  // colpisce da molto lontano e abbatte chi vola, ma spara piano: i mech leggeri le arrivano sotto
+  lanciamissili: {
+    name: 'Torre missilistica',
+    size: 2,
+    hp: 480,
+    cost: 260,
+    time: 15,
+    sight: 11,
+    turret: true,
+    lab: true,
+    gun: { dmg: 60, cd: 2.4, range: 12, speed: 13, mult: [0.5, 1, 1.2, 1, 1.8] },
   },
 };
+export const isTurret = (type) => !!BUILDINGS[type].turret;
 // Livelli della torretta: il primo è quello appena costruita, gli altri si comprano selezionandola.
 // cost e time sono quelli del potenziamento che porta a quel livello.
 const T_MULT = BUILDINGS.torretta.gun.mult;
-export const TURRET_LV = [
+const R_MULT = BUILDINGS.lanciamissili.gun.mult;
+const GUN_LV = [
   { hp: 620, cost: 0, time: 0, lab: false, gun: BUILDINGS.torretta.gun },
   { hp: 900, cost: 150, time: 12, lab: false, gun: { dmg: 28, cd: 0.5, range: 10, mult: T_MULT } },
   { hp: 1250, cost: 200, time: 16, lab: true, gun: { dmg: 38, cd: 0.5, range: 11, mult: T_MULT } },
 ];
+const ROCKET_LV = [
+  { hp: 480, cost: 0, time: 0, lab: false, gun: BUILDINGS.lanciamissili.gun },
+  { hp: 700, cost: 170, time: 13, lab: true, gun: { dmg: 80, cd: 2.3, range: 13, speed: 13, mult: R_MULT } },
+  { hp: 950, cost: 220, time: 17, lab: true, gun: { dmg: 104, cd: 2.2, range: 14, speed: 13, mult: R_MULT } },
+];
+export const TURRET_LV = { torretta: GUN_LV, lanciamissili: ROCKET_LV };
 export function gunOf(b) {
-  if (b.type === 'torretta') return TURRET_LV[(b.lvl || 1) - 1].gun;
+  if (isTurret(b.type)) return TURRET_LV[b.type][(b.lvl || 1) - 1].gun;
   return BUILDINGS[b.type].gun || null;
 }
 export function sightOf(b) {
@@ -101,7 +138,7 @@ export function sightOf(b) {
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
 export const SAVE_VERSION = 2;
-export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta'];
+export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta', 'lanciamissili'];
 export const HARV = {
   name: 'Raccoglitore',
   hp: 180,
@@ -119,6 +156,8 @@ export const BUILD_RADIUS = 8; // distanza massima da un proprio edificio
 export const REF_FIELD_RADIUS = 6; // una raffineria si può mettere anche vicino ai cristalli
 export const START_MONEY = 350;
 export const MECH_SIGHT = 9;
+export const HIGH_RANGE = 1.5; // gittata in più per chi spara dall'alto verso il basso
+export const HIGH_SIGHT = 2; // vista in più dall'alto
 
 export function designCost(ch, wp) {
   return CHASSIS[ch].cost + WEAPONS[wp].cost;
@@ -204,6 +243,8 @@ export class Sim {
     this.recordEvents = opts.recordEvents !== false;
     const m = buildMap(opts.map || (opts.restore && opts.restore.map));
     this.map = m;
+    this.n = N;
+    this.hgt = m.hgt;
     this.mapId = m.id;
     this.noBuild = m.noBuild;
     this.rock = m.rock;
@@ -223,8 +264,17 @@ export class Sim {
     this.events = [];
     this.over = false;
     this.winner = -1;
-    this.teams = [0, 1].map((t) => ({
+    this.nt = m.bases.length; // squadre in campo: 2 oppure 3
+    // schieramenti: squadre con lo stesso numero sono alleate
+    this.sides = opts.sides || (opts.restore && opts.restore.sides) || m.bases.map((_, t) => t);
+    this.teams = m.bases.map((base, t) => ({
       id: t,
+      out: false, // eliminata
+      peak: { turrets: 0, refs: 0 }, // massimo di torri e raffinerie avute insieme
+      firstHit: 0, // quando ha colpito la prima volta un edificio nemico
+      tech: {}, // ricerche concluse
+      face: base.gy + 2 < N / 2 ? 1 : -1,
+      look: Math.atan2(N / 2 - base.gy - 2, N / 2 - base.gx - 2),
       money: START_MONEY,
       vis: new Uint8Array(N * N),
       explored: new Uint8Array(N * N),
@@ -232,7 +282,7 @@ export class Sim {
       lastHit: { t: -99, x: 0, y: 0 },
       // bandiera comune a tutte le fabbriche; set: messa dal giocatore, n: mech già mandati lì
       rally: null,
-      stats: { built: 0, lost: 0, kills: 0, harvested: 0, bBuilt: 0, bLost: 0, bKills: 0, spent: 0 },
+      stats: { built: 0, lost: 0, kills: 0, harvested: 0, bBuilt: 0, bLost: 0, bKills: 0, spent: 0, mix: {} },
     }));
     // ricerca dei percorsi
     this._g = new Float32Array(N * N);
@@ -243,12 +293,12 @@ export class Sim {
     this._heap = new Int32Array(N * N * 4);
     this._heapF = new Float32Array(N * N * 4);
     this.harvStall = 0; // misura per i test: secondi in cui un raccoglitore è rimasto fermo senza motivo
-    this.ais = [null, null];
+    this.ais = m.bases.map(() => null);
     if (opts.restore) {
       this._restore(opts.restore);
       return;
     }
-    for (let t = 0; t < 2; t++) {
+    for (let t = 0; t < this.nt; t++) {
       const b = m.bases[t],
         r = m.refs[t];
       const cc = this._addBuilding(t, 'centro', b.gx, b.gy, true);
@@ -278,6 +328,7 @@ export class Sim {
       over: this.over,
       winner: this.winner,
       harvStall: this.harvStall,
+      sides: this.sides,
       crystal,
       fieldTotals: this.fields.map((f) => f.total),
       teams: this.teams.map((T) => ({
@@ -288,6 +339,10 @@ export class Sim {
         lastHit: T.lastHit,
         lastUnitHit: T.lastUnitHit,
         rally: T.rally,
+        out: T.out,
+        peak: T.peak,
+        firstHit: T.firstHit,
+        tech: T.tech,
         stats: T.stats,
       })),
       units: this.units,
@@ -322,6 +377,11 @@ export class Sim {
       T.lastHit = copy(s.lastHit);
       T.lastUnitHit = s.lastUnitHit;
       T.stats = copy(s.stats);
+      if (!T.stats.mix) T.stats.mix = {};
+      T.out = !!s.out;
+      T.peak = copy(s.peak || { turrets: 0, refs: 0 });
+      T.firstHit = s.firstHit || 0;
+      T.tech = copy(s.tech || {});
     });
     this.units = copy(d.units);
     this.buildings = copy(d.buildings);
@@ -367,6 +427,26 @@ export class Sim {
     const cx = Math.floor(x),
       cy = Math.floor(y);
     return this.inMap(cx, cy) && this.teams[team].explored[cy * N + cx] === 1;
+  }
+  // campi di cobalto che la squadra ha già visto, almeno in parte
+  knownFields(team) {
+    const T = this.teams[team];
+    if (T.fields === undefined) T.fields = [];
+    for (const f of this.fields)
+      if (!T.fields[f.id] && f.cells.some((i) => T.explored[i])) T.fields[f.id] = true;
+    return this.fields.filter((f) => T.fields[f.id]);
+  }
+  foes(a, b) {
+    return this.sides[a] !== this.sides[b];
+  }
+  high(x, y) {
+    const cx = Math.floor(x),
+      cy = Math.floor(y);
+    return this.inMap(cx, cy) && this.hgt[cy * N + cx] >= 1;
+  }
+  // gittata in più di chi sta in alto contro chi sta in basso
+  _rangeBonus(s, t) {
+    return !s.fly && this.high(s.x, s.y) && (t.fly || !this.high(t.x, t.y)) ? HIGH_RANGE : 0;
   }
   ev(e) {
     if (this.recordEvents) this.events.push(e);
@@ -546,6 +626,7 @@ export class Sim {
   canPlace(team, type, gx, gy) {
     const def = BUILDINGS[type];
     if (!def) return { ok: false, reason: 'tipo' };
+    if (def.lab && !this.hasBuilding(team, 'laboratorio')) return { ok: false, reason: 'Serve il Laboratorio' };
     const s = def.size;
     if (gx < 1 || gy < 1 || gx + s > N - 1 || gy + s > N - 1)
       return { ok: false, reason: 'Fuori dalla mappa' };
@@ -559,8 +640,12 @@ export class Sim {
               b === 3
                 ? 'Troppo vicino a un altro edificio'
                 : b === 2
-                  ? 'Troppo vicino al cobalto'
-                  : 'Terreno roccioso',
+                  ? this.teams[team].explored[y * N + x]
+                    ? 'Troppo vicino al cobalto'
+                    : 'Zona inesplorata'
+                  : ['Terreno roccioso', 'Qui ci sono gli alberi', 'Qui c’è acqua', 'Troppo vicino al dirupo'][
+                      (this.rock[y * N + x] || 1) - 1
+                    ],
           };
       }
     const T = this.teams[team];
@@ -571,27 +656,27 @@ export class Sim {
       }
     }
     let near = false;
-    const foeDist = type === 'torretta' ? TURRET_ENEMY_DIST : 4;
+    const foeDist = isTurret(type) ? TURRET_ENEMY_DIST : 4;
     for (const b of this.buildings) {
       const dx = Math.max(b.gx - (gx + s), gx - (b.gx + b.size), 0),
         dy = Math.max(b.gy - (gy + s), gy - (b.gy + b.size), 0);
       // le torrette non allargano la zona edificabile: così non si avanza a colpi di torrette
       if (b.team === team) {
-        if (b.type !== 'torretta' && Math.max(dx, dy) <= BUILD_RADIUS) near = true;
-      } else if (Math.max(dx, dy) < foeDist && T.known.has(b.id))
+        if (!isTurret(b.type) && Math.max(dx, dy) <= BUILD_RADIUS) near = true;
+      } else if (Math.max(dx, dy) < (this.foes(team, b.team) ? foeDist : 2) && T.known.has(b.id))
         return { ok: false, reason: 'Troppo vicino al nemico' };
     }
     if (!near && type === 'raffineria') {
       const R = REF_FIELD_RADIUS;
       for (let y = Math.max(0, gy - R); y < Math.min(N, gy + s + R) && !near; y++)
         for (let x = Math.max(0, gx - R); x < Math.min(N, gx + s + R); x++)
-          if (this.crystal[y * N + x] > 0) {
+          if (this.crystal[y * N + x] > 0 && T.explored[y * N + x]) {
             near = true;
             break;
           }
     }
     // la torretta può stare anche da sola, lontano dalla base: basta avere lì qualcuno che vede il posto
-    if (!near && type === 'torretta') {
+    if (!near && isTurret(type)) {
       near = true;
       for (let y = gy; y < gy + s; y++) for (let x = gx; x < gx + s; x++) if (!T.vis[y * N + x]) near = false;
       if (!near) return { ok: false, reason: 'Manda prima un mech in questa zona' };
@@ -630,7 +715,7 @@ export class Sim {
       spent: def.cost,
       queue: [],
       repair: false,
-      aim: team === 0 ? 0.8 : -2.3,
+      aim: this.teams[team].look,
       cd: 0,
       target: 0,
       lastShot: -9,
@@ -639,7 +724,7 @@ export class Sim {
       own: false, // fabbrica con una bandiera tutta sua, diversa da quella comune
       spawned: 0,
       r: s / 2,
-      face: team === 0 ? 1 : -1,
+      face: this.teams[team].face,
     };
     const toC = Math.atan2(N / 2 - b.y, N / 2 - b.x);
     b.rx = b.x + Math.cos(toC) * (s / 2 + 3);
@@ -701,14 +786,25 @@ export class Sim {
     return n;
   }
   designAllowed(team, ch, wp) {
-    if (!CHASSIS[ch] || !WEAPONS[wp]) return false;
-    return !(CHASSIS[ch].lab || WEAPONS[wp].lab) || this.hasBuilding(team, 'laboratorio');
+    return !this.designBlock(team, ch, wp);
+  }
+  // perché questo mech non si può produrre ('' se si può)
+  designBlock(team, ch, wp) {
+    const C = CHASSIS[ch],
+      W = WEAPONS[wp];
+    if (!C || !W) return 'tipo';
+    if (C.fly && wp === 'lame') return 'Chi vola non può usare le lame';
+    if ((C.lab || W.lab) && !this.hasBuilding(team, 'laboratorio')) return 'Serve il Laboratorio';
+    if (C.tech && !this.teams[team].tech[C.tech]) return 'Va prima ricercato nel Laboratorio';
+    return '';
   }
 
   // ---------- comandi (gli stessi per giocatore e computer) ----------
   cmd(team, c) {
     if (this.over) return { ok: false, reason: 'Partita finita' };
+    if (N !== this.n) setSize(this.n);
     const T = this.teams[team];
+    if (T.out) return { ok: false, reason: 'Eliminato' };
     switch (c.c) {
       case 'build': {
         const def = BUILDINGS[c.type];
@@ -723,7 +819,8 @@ export class Sim {
         return { ok: true, id: b.id };
       }
       case 'produce': {
-        if (!this.designAllowed(team, c.ch, c.wp)) return { ok: false, reason: 'Serve il Laboratorio' };
+        const no = this.designBlock(team, c.ch, c.wp);
+        if (no) return { ok: false, reason: no };
         const cost = designCost(c.ch, c.wp);
         if (T.money < cost) return { ok: false, reason: 'Cobalto insufficiente' };
         if (this.capUsed(team) >= CAP) return { ok: false, reason: 'Limite di mech raggiunto' };
@@ -797,16 +894,16 @@ export class Sim {
           k++;
           let tx = Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
             ty = Math.min(N - 0.6, Math.max(0.6, c.y + off[1]));
-          [tx, ty] = this.nearestFree(tx, ty);
+          if (!u.fly) [tx, ty] = this.nearestFree(tx, ty);
           if (u.kind === 'harv') {
             u.hs = 'manual';
             u.timer = 8;
-            u.path = this.findPath(u.x, u.y, tx, ty);
+            u.path = this._path(u, tx, ty);
             u.pi = 0;
             continue;
           }
           u.order = { type: c.c, x: tx, y: ty, tid: 0 };
-          u.path = this.findPath(u.x, u.y, tx, ty);
+          u.path = this._path(u, tx, ty);
           u.pi = 0;
           u.pathFor = 1;
           u.target = 0;
@@ -815,18 +912,24 @@ export class Sim {
       }
       case 'attack': {
         const t = this.byId.get(c.tid);
-        if (!t || t.team === team) return { ok: false };
+        if (!t || !this.foes(t.team, team)) return { ok: false };
         let k = 0;
         for (const id of c.ids) {
           const u = this.byId.get(id);
           if (!u || u.isB || u.team !== team || u.kind !== 'mech') continue;
+          if (!WEAPONS[u.wp].mult[t.armor]) {
+            // le lame non arrivano a chi vola: si va lì sotto, colpendo ciò che si può
+            u.order = { type: 'amove', x: t.x, y: t.y, tid: 0 };
+            u.path = null;
+            u.pathFor = 0;
+            continue;
+          }
           u.order = { type: 'attack', x: t.x, y: t.y, tid: t.id };
           if (c.near) {
             const off = FORM[Math.min(k++, FORM.length - 1)];
-            u.order.go = this.nearestFree(
-              Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
-              Math.min(N - 0.6, Math.max(0.6, c.y + off[1])),
-            );
+            const gx = Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
+              gy = Math.min(N - 0.6, Math.max(0.6, c.y + off[1]));
+            u.order.go = u.fly ? [gx, gy] : this.nearestFree(gx, gy);
           }
           u.target = t.id;
           u.path = null;
@@ -842,7 +945,7 @@ export class Sim {
         for (const id of c.ids) {
           const u = this.byId.get(id);
           if (!u || u.team !== team || u.kind !== 'harv') continue;
-          if (f >= 0) u.field = f;
+          if (f >= 0 && T.explored[cy * N + cx]) u.field = f;
           u.hs = u.cargo >= HARV.carry ? 'toBase' : 'seek';
           u.path = null;
         }
@@ -869,6 +972,7 @@ export class Sim {
         if (!b || !b.isB || b.team !== team || b.type === 'centro') return { ok: false };
         let refund = Math.round(((b.spent || BUILDINGS[b.type].cost) * 0.5 * b.hp) / b.maxHp);
         if (b.up) refund += b.up.cost;
+        if (b.res) refund += b.res.cost;
         for (const q of b.queue) refund += q.cost;
         T.money += refund;
         this.ev({ t: 'sold', id: b.id, team, x: b.x, y: b.y, size: b.size, refund });
@@ -877,9 +981,9 @@ export class Sim {
       }
       case 'upgrade': {
         const b = this.byId.get(c.bid);
-        if (!b || !b.isB || b.team !== team || b.type !== 'torretta' || !b.done) return { ok: false };
+        if (!b || !b.isB || b.team !== team || !isTurret(b.type) || !b.done) return { ok: false };
         if (b.up) return { ok: false, reason: 'Potenziamento già in corso' };
-        const L = TURRET_LV[b.lvl];
+        const L = TURRET_LV[b.type][b.lvl];
         if (!L) return { ok: false, reason: 'Livello massimo raggiunto' };
         if (L.lab && !this.hasBuilding(team, 'laboratorio'))
           return { ok: false, reason: 'Serve il Laboratorio' };
@@ -887,6 +991,19 @@ export class Sim {
         T.money -= L.cost;
         T.stats.spent += L.cost;
         b.up = { t: 0, time: L.time, cost: L.cost };
+        return { ok: true };
+      }
+      case 'research': {
+        const b = this.byId.get(c.bid),
+          R = RESEARCH[c.key];
+        if (!R || !b || b.team !== team || b.type !== 'laboratorio' || !b.done) return { ok: false };
+        if (T.tech[c.key]) return { ok: false, reason: 'Già ricercato' };
+        if (this.buildings.some((o) => o.team === team && o.res))
+          return { ok: false, reason: 'Ricerca già in corso' };
+        if (T.money < R.cost) return { ok: false, reason: 'Cobalto insufficiente' };
+        T.money -= R.cost;
+        T.stats.spent += R.cost;
+        b.res = { key: c.key, t: 0, time: R.time, cost: R.cost };
         return { ok: true };
       }
       case 'rally': {
@@ -940,11 +1057,12 @@ export class Sim {
       y,
       px: x,
       py: y,
-      dir: team === 0 ? 0.8 : -2.3,
+      dir: this.teams[team].look,
       aim: 0,
       hp: C.hp,
       maxHp: C.hp,
-      speed: C.speed,
+      speed: C.speed * (WEAPONS[wp].run || 1),
+      fly: !!C.fly,
       r: C.r,
       armor: C.armor,
       order: { type: 'idle', x, y, tid: 0 },
@@ -964,7 +1082,9 @@ export class Sim {
     u.aim = u.dir;
     this.units.push(u);
     this.byId.set(u.id, u);
-    this.teams[team].stats.built++;
+    const S = this.teams[team].stats;
+    S.built++;
+    for (const k of [ch, wp]) S.mix[k] = (S.mix[k] || 0) + 1;
     return u;
   }
   _spawnHarvester(ref) {
@@ -1017,7 +1137,15 @@ export class Sim {
 
   // Nuovo percorso passando prima dal centro della propria cella: chi è stato spinto contro uno spigolo
   // di roccia altrimenti ritroverebbe sempre lo stesso percorso e resterebbe lì.
+  _path(u, tx, ty) {
+    return u.fly ? [tx, ty] : this.findPath(u.x, u.y, tx, ty);
+  }
   _repath(u, gx, gy) {
+    if (u.fly) {
+      u.path = [gx, gy];
+      u.pi = 0;
+      return;
+    }
     const cx = Math.floor(u.x) + 0.5,
       cy = Math.floor(u.y) + 0.5;
     const p = this.findPath(cx, cy, gx, gy);
@@ -1057,7 +1185,7 @@ export class Sim {
     }
     const nx = u.x + (dx / d) * step,
       ny = u.y + (dy / d) * step;
-    if (this.blockedAt(nx, ny) && !this.blockedAt(u.x, u.y)) {
+    if (!u.fly && this.blockedAt(nx, ny) && !this.blockedAt(u.x, u.y)) {
       // il terreno è cambiato: ricalcola
       const gx = u.path[u.path.length - 2],
         gy = u.path[u.path.length - 1];
@@ -1081,13 +1209,16 @@ export class Sim {
     return Math.hypot(t.x - x, t.y - y) - t.r * 0.5;
   }
 
-  _findTarget(team, x, y, range, mult) {
+  _findTarget(src, reach, mult) {
+    const { team, x, y } = src,
+      hi = !src.fly && this.high(x, y);
     let best = 0,
       bs = 1e9;
     const vis = this.teams[team].vis;
     for (const e of this.units) {
-      if (e.team === team) continue;
-      const d = Math.hypot(e.x - x, e.y - y);
+      if (!this.foes(e.team, team) || !mult[e.armor]) continue;
+      const range = reach + (hi && (e.fly || !this.high(e.x, e.y)) ? HIGH_RANGE : 0),
+        d = Math.hypot(e.x - x, e.y - y);
       if (d > range + 0.5 || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[e.armor]) * (e.kind === 'harv' ? 1.6 : 1) * (0.6 + (0.4 * e.hp) / e.maxHp); // meglio finire i feriti
       if (s < bs) {
@@ -1096,8 +1227,9 @@ export class Sim {
       }
     }
     for (const e of this.buildings) {
-      if (e.team === team) continue;
-      const d = this._distTo(x, y, e);
+      if (!this.foes(e.team, team)) continue;
+      const range = reach + (hi && !this.high(e.x, e.y) ? HIGH_RANGE : 0),
+        d = this._distTo(x, y, e);
       if (d > range || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[3]) * (BUILDINGS[e.type].gun && e.done ? 1.3 : 2.2);
       if (s < bs) {
@@ -1112,6 +1244,7 @@ export class Sim {
     if (t.dead || t.hp <= 0) return;
     t.hp -= amount;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
+    if (t.isB && !this.teams[srcTeam].firstHit) this.teams[srcTeam].firstHit = this.time;
     if (t.isB || t.kind === 'harv') {
       const L = this.teams[t.team].lastHit;
       L.t = this.time;
@@ -1128,11 +1261,7 @@ export class Sim {
         V.bLost++;
         this.ev({ t: 'die', b: true, type: t.type, id: t.id, team: t.team, x: t.x, y: t.y, size: t.size });
         this._removeBuilding(t);
-        if (t.type === 'centro') {
-          this.over = true;
-          this.winner = 1 - t.team;
-          this.ev({ t: 'over', winner: this.winner });
-        }
+        if (t.type === 'centro') this._eliminate(t.team, srcTeam);
       } else {
         if (t.kind === 'mech') {
           S.kills++;
@@ -1152,6 +1281,31 @@ export class Sim {
         this.byId.delete(t.id);
       }
     }
+  }
+
+  // Centro di comando distrutto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
+  _eliminate(team, by) {
+    this.teams[team].out = true;
+    const left = this.teams.filter((T) => !T.out);
+    if (team === 0 || left.every((T) => !this.foes(T.id, left[0].id))) {
+      this.over = true;
+      this.winner = team === 0 ? by : left[0].id;
+      this.ev({ t: 'over', winner: this.winner });
+      return;
+    }
+    this.ev({ t: 'out', team });
+    for (const b of this.buildings)
+      if (b.team === team && !b.dead) {
+        this.ev({ t: 'die', b: true, type: b.type, id: b.id, team, x: b.x, y: b.y, size: b.size });
+        this._removeBuilding(b);
+      }
+    for (const u of this.units)
+      if (u.team === team && !u.dead) {
+        u.hp = 0;
+        u.dead = true;
+        this.ev({ t: 'die', b: false, kind: u.kind, ch: u.ch, id: u.id, team, x: u.x, y: u.y, dir: u.dir });
+        this.byId.delete(u.id);
+      }
   }
 
   _fire(src, t, W, wpKey, team) {
@@ -1201,7 +1355,7 @@ export class Sim {
     u.cd -= dt;
     u.moving = false;
     let t = u.target ? this.byId.get(u.target) : null;
-    if (t && (t.dead || t.team === u.team)) {
+    if (t && (t.dead || !this.foes(t.team, u.team))) {
       t = null;
       u.target = 0;
     }
@@ -1224,7 +1378,7 @@ export class Sim {
       }
       if (u.order.type !== 'attack') {
         const acq = u.order.type === 'move' ? W.range : Math.max(W.range + 1.5, 7);
-        let id = this._findTarget(u.team, u.x, u.y, acq, W.mult);
+        let id = this._findTarget(u, acq, W.mult);
         if (u.aggro && u.order.type !== 'move') {
           // se sto sparando a un edificio inerme (o a niente) e qualcuno mi colpisce da più lontano, rispondo a lui
           const a = this.byId.get(u.aggro),
@@ -1233,6 +1387,7 @@ export class Sim {
           if (
             !a ||
             a.dead ||
+            !W.mult[a.armor] ||
             !(a.isB || this.visible(u.team, a.x, a.y)) ||
             Math.hypot(a.x - u.x, a.y - u.y) > 13
           )
@@ -1248,7 +1403,7 @@ export class Sim {
     if (t) {
       const d = this._distTo(u.x, u.y, t);
       const vis = t.isB || this.visible(u.team, t.x, t.y);
-      if (d <= W.range && vis) {
+      if (d <= W.range + this._rangeBonus(u, t) && vis) {
         inRange = true;
         const want = Math.atan2(t.y - u.y, t.x - u.x);
         u.aim = turnTo(u.aim, want, 7 * dt);
@@ -1260,7 +1415,7 @@ export class Sim {
     }
     if (ord.type === 'move') {
       if (u.pathFor !== 1) {
-        u.path = this.findPath(u.x, u.y, ord.x, ord.y);
+        u.path = this._path(u, ord.x, ord.y);
         u.pi = 0;
         u.pathFor = 1;
       }
@@ -1286,7 +1441,7 @@ export class Sim {
             gx = Math.min(t.gx + t.size + 0.5, Math.max(t.gx - 0.5, u.x));
             gy = Math.min(t.gy + t.size + 0.5, Math.max(t.gy - 0.5, u.y));
           }
-          u.path = this.findPath(u.x, u.y, gx, gy);
+          u.path = this._path(u, gx, gy);
           u.pi = 0;
           u.pathFor = 2;
           u.pathT = this.tick;
@@ -1299,7 +1454,7 @@ export class Sim {
     }
     if (ord.type === 'amove') {
       if (u.pathFor !== 1) {
-        u.path = this.findPath(u.x, u.y, ord.x, ord.y);
+        u.path = this._path(u, ord.x, ord.y);
         u.pi = 0;
         u.pathFor = 1;
       }
@@ -1310,7 +1465,7 @@ export class Sim {
     } else if (ord.type === 'idle') {
       if (Math.hypot(u.x - ord.x, u.y - ord.y) > 2.5) {
         if (u.pathFor !== 1) {
-          u.path = this.findPath(u.x, u.y, ord.x, ord.y);
+          u.path = this._path(u, ord.x, ord.y);
           u.pi = 0;
           u.pathFor = 1;
         }
@@ -1339,7 +1494,7 @@ export class Sim {
       const home = this.byId.get(u.home) || this._dropFor(u) || u;
       let bd = 1e9;
       f = null;
-      for (const g of this.fields) {
+      for (const g of this.knownFields(u.team)) {
         if (g.total <= 0) continue;
         const d = Math.hypot(g.x - home.x, g.y - home.y) + Math.hypot(g.x - u.x, g.y - u.y) * 0.3;
         if (d < bd) {
@@ -1403,7 +1558,7 @@ export class Sim {
           break;
         }
         u.cell = c;
-        u.path = this.findPath(u.x, u.y, (c % N) + 0.5, ((c / N) | 0) + 0.5);
+        u.path = this._path(u, (c % N) + 0.5, ((c / N) | 0) + 0.5);
         u.pi = 0;
         u.hs = 'toField';
         break;
@@ -1461,7 +1616,7 @@ export class Sim {
             ty = Math.min(b.gy + b.size + 0.5, Math.max(b.gy - 0.5, u.y));
           if (u.dropId !== b.id) u.trav = 0; // cambio di meta (per esempio una raffineria nuova): non è un blocco
           u.dropId = b.id;
-          u.path = this.findPath(u.x, u.y, tx, ty);
+          u.path = this._path(u, tx, ty);
           u.pi = 0;
         }
         if (!this._moveAlong(u, dt)) {
@@ -1526,6 +1681,9 @@ export class Sim {
         b.progress = 1;
         b.done = true;
         T.stats.bBuilt++;
+        const near = this.buildings.filter((o) => o.team === b.team && o.done);
+        T.peak.turrets = Math.max(T.peak.turrets, near.filter((o) => isTurret(o.type)).length);
+        T.peak.refs = Math.max(T.peak.refs, near.filter((o) => o.type === 'raffineria').length);
         this.ev({ t: 'built', id: b.id, team: b.team, type: b.type, x: b.x, y: b.y });
         if (b.type === 'raffineria') this._spawnHarvester(b);
       }
@@ -1553,7 +1711,7 @@ export class Sim {
         if (q.kind === 'mech') {
           const u = this._spawnMech(b.team, q.ch, q.wp, ex, ey);
           const off = FORM[(b.own ? n : this.teams[b.team].rally.n++) % 19];
-          const [tx, ty] = this.nearestFree(b.rx + off[0], b.ry + off[1]);
+          const [tx, ty] = u.fly ? [b.rx + off[0], b.ry + off[1]] : this.nearestFree(b.rx + off[0], b.ry + off[1]);
           u.order = { type: 'move', x: tx, y: ty, tid: 0 }; // dritto alla bandiera
           this.ev({
             t: 'unit',
@@ -1572,11 +1730,19 @@ export class Sim {
         }
       }
     }
+    if (b.res) {
+      b.res.t += dt;
+      if (b.res.t >= b.res.time) {
+        T.tech[b.res.key] = 1;
+        this.ev({ t: 'researched', id: b.id, team: b.team, x: b.x, y: b.y, key: b.res.key });
+        b.res = null;
+      }
+    }
     if (b.up) {
       // potenziamento della torretta: intanto continua a sparare
       b.up.t += dt;
       if (b.up.t >= b.up.time) {
-        const L = TURRET_LV[b.lvl];
+        const L = TURRET_LV[b.type][b.lvl];
         b.spent += b.up.cost;
         b.up = null;
         b.lvl++;
@@ -1589,9 +1755,9 @@ export class Sim {
     if (gun) {
       b.cd -= dt;
       let t = b.target ? this.byId.get(b.target) : null;
-      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range || !this.visible(b.team, t.x, t.y))) t = null;
+      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y))) t = null;
       if (!t && (this.tick + b.id) % 5 === 0) {
-        const id = this._findTarget(b.team, b.x, b.y, gun.range, gun.mult);
+        const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
         if (t && t.isB) t = null;
       }
@@ -1606,7 +1772,10 @@ export class Sim {
 
   _updateVis() {
     for (const T of this.teams) T.vis.fill(0);
-    const stamp = (T, x, y, r) => {
+    const hgt = this.hgt;
+    // dal basso non si vede che cosa c'è sopra un altopiano, tranne il ciglio più vicino
+    const stamp = (T, x, y, r, up) => {
+      if (up) r += HIGH_SIGHT;
       const vis = T.vis,
         ex = T.explored,
         r2 = r * r;
@@ -1618,19 +1787,35 @@ export class Sim {
         for (let cx = x0; cx <= x1; cx++) {
           const dx = cx + 0.5 - x,
             dy = cy + 0.5 - y;
-          if (dx * dx + dy * dy <= r2) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= r2 && (up || hgt[cy * N + cx] < 1 || d2 < 5)) {
             vis[cy * N + cx] = 1;
             ex[cy * N + cx] = 1;
           }
         }
     };
     for (const u of this.units)
-      stamp(this.teams[u.team], u.x, u.y, u.kind === 'mech' ? MECH_SIGHT : HARV.sight);
-    for (const b of this.buildings) stamp(this.teams[b.team], b.x, b.y, b.done ? sightOf(b) : 5);
+      stamp(
+        this.teams[u.team],
+        u.x,
+        u.y,
+        u.kind === 'mech' ? MECH_SIGHT - (u.fly ? HIGH_SIGHT : 0) : HARV.sight,
+        u.fly || this.high(u.x, u.y),
+      );
+    for (const b of this.buildings) stamp(this.teams[b.team], b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
     for (const b of this.buildings) {
-      const T = this.teams[1 - b.team];
-      if (!T.known.has(b.id) && T.vis[Math.floor(b.y) * N + Math.floor(b.x)])
-        T.known.set(b.id, { id: b.id, type: b.type, x: b.x, y: b.y, gx: b.gx, gy: b.gy, size: b.size });
+      for (const T of this.teams)
+        if (T.id !== b.team && !T.known.has(b.id) && T.vis[Math.floor(b.y) * N + Math.floor(b.x)])
+          T.known.set(b.id, {
+            id: b.id,
+            team: b.team,
+            type: b.type,
+            x: b.x,
+            y: b.y,
+            gx: b.gx,
+            gy: b.gy,
+            size: b.size,
+          });
     }
   }
 
@@ -1638,8 +1823,9 @@ export class Sim {
   _checkStalemate() {
     for (const f of this.fields) if (f.total > 0) return;
     if (this.units.some((u) => u.kind === 'mech' || u.cargo > 0) || this.projectiles.length) return;
-    const score = [0, 0];
-    for (let t = 0; t < 2; t++) {
+    const score = this.teams.map(() => 0);
+    for (let t = 0; t < this.nt; t++) {
+      if (this.teams[t].out) continue;
       let sell = 0;
       for (const b of this.buildings)
         if (b.team === t) {
@@ -1651,7 +1837,8 @@ export class Sim {
         return;
     }
     this.over = true;
-    this.winner = score[0] === score[1] ? -1 : score[0] > score[1] ? 0 : 1;
+    const top = Math.max(...score);
+    this.winner = score.filter((v) => v === top).length > 1 ? -1 : score.indexOf(top);
     this.stalemate = true;
     this.ev({ t: 'over', winner: this.winner, stalemate: true });
   }
@@ -1659,6 +1846,7 @@ export class Sim {
   // ---------- un passo di simulazione ----------
   step() {
     if (this.over) return;
+    if (N !== this.n) setSize(this.n);
     const dt = TICK;
     this.tick++;
     this.time += dt;
@@ -1670,11 +1858,11 @@ export class Sim {
       p.px = p.x;
       p.py = p.y;
     }
-    for (let t = 0; t < 2; t++) if (this.ais[t]) this.ais[t].update(dt);
+    for (let t = 0; t < this.nt; t++) if (this.ais[t] && !this.teams[t].out) this.ais[t].update(dt);
     for (const b of this.buildings) if (!b.dead) this._tickBuilding(b, dt);
     for (const u of this.units) {
       if (u.dead) continue;
-      if (this.blockedAt(u.x, u.y)) {
+      if (!u.fly && this.blockedAt(u.x, u.y)) {
         // finito dentro un ostacolo (per esempio un edificio appena piazzato): esci
         const [fx, fy] = this.nearestFree(u.x, u.y),
           d = Math.hypot(fx - u.x, fy - u.y) || 1,
@@ -1696,7 +1884,7 @@ export class Sim {
       if (a.dead || a.kind !== 'mech' || a.slip > this.tick) continue;
       for (let j = i + 1; j < us.length; j++) {
         const b = us[j];
-        if (b.dead || b.kind !== 'mech' || b.slip > this.tick) continue;
+        if (b.dead || b.kind !== 'mech' || b.slip > this.tick || !a.fly !== !b.fly) continue;
         const dx = b.x - a.x,
           dy = b.y - a.y,
           rr = a.r + b.r + 0.12;
@@ -1720,11 +1908,11 @@ export class Sim {
           ay = a.y - ny * push * wa,
           bx = b.x + nx * push * wb,
           by = b.y + ny * push * wb;
-        if (!this.blockedAt(ax, ay)) {
+        if (a.fly ? this.inMap(Math.floor(ax), Math.floor(ay)) : !this.blockedAt(ax, ay)) {
           a.x = ax;
           a.y = ay;
         }
-        if (!this.blockedAt(bx, by)) {
+        if (b.fly ? this.inMap(Math.floor(bx), Math.floor(by)) : !this.blockedAt(bx, by)) {
           b.x = bx;
           b.y = by;
         }
@@ -1744,7 +1932,7 @@ export class Sim {
       p.life += dt;
       if (d <= st + 0.2) {
         p.dead = true;
-        this.ev({ t: 'impact', wp: p.wp, x: p.tx, y: p.ty, team: p.team, tb: !!(t && t.isB) });
+        this.ev({ t: 'impact', wp: p.wp, x: p.tx, y: p.ty, tid: p.tid, team: p.team, tb: !!(t && t.isB) });
         if (t && !t.dead) this._damage(t, p.dmg * p.mult[t.armor], p.team, p.src);
       } else {
         p.x += (dx / d) * st;
