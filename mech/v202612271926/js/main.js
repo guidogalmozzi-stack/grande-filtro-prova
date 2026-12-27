@@ -1,0 +1,759 @@
+// Progetto Mech - avvio, partita, salvataggio automatico, menu e guida.
+import { Sim, TICK, BUILDINGS } from './sim.js';
+import { AI } from './ai.js';
+import { LEVELS } from './levels.js';
+import { STEPS } from './guide.js';
+import * as store from './save.js';
+import { Minimap, drawMapThumb } from './minimap.js';
+import {
+  $,
+  params,
+  root,
+  canvas,
+  R,
+  snd,
+  music,
+  ME,
+  G,
+  hooks,
+  defaultDesigns,
+  toLocal,
+  jump,
+  ping,
+  note,
+  clearNotes,
+  fmtTime,
+  icon,
+} from './app.js';
+import {
+  updateHud,
+  resetHud,
+  closeDesign,
+  cancelPlacing,
+  placePreview,
+  buildMenuOpen,
+  designName,
+} from './hud.js';
+import { pick, selectAll, keysPan, keyHooks } from './input.js';
+
+if (params.has('q')) R.quality = +params.get('q');
+if (params.has('safe')) root.classList.add('fakesafe'); // prove: margini di sicurezza finti
+const prefs = store.loadPrefs();
+let progress = store.loadProgress();
+snd.sfxOn = prefs.sfx;
+snd.musicOn = prefs.music;
+const minimap = new Minimap({ canvas: $('minimap'), box: $('minimapBox'), G, R, ME, root, toLocal });
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+
+// ---------------------------------------------------------------- schermo e rotazione
+let forcedRot = false;
+function layout() {
+  const vw = window.innerWidth,
+    vh = window.innerHeight,
+    portrait = vh > vw * 1.05;
+  if (!portrait) forcedRot = false;
+  G.rot = portrait && forcedRot;
+  show('rotate', portrait && !forcedRot);
+  root.classList.toggle('rot', G.rot);
+  if (G.rot) {
+    G.W = vh;
+    G.H = vw;
+    root.style.transform = 'translate(' + vw + 'px,0) rotate(90deg)';
+  } else {
+    G.W = vw;
+    G.H = vh;
+    root.style.transform = 'none';
+  }
+  root.style.width = G.W + 'px';
+  root.style.height = G.H + 'px';
+  R.resize(G.W, G.H, window.devicePixelRatio || 1);
+  if (portrait && !forcedRot && playing()) openPause();
+  if (G.designOpen) placePreview();
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+$('rotBtn').addEventListener('click', () => {
+  forcedRot = true;
+  layout();
+});
+
+// niente scorrimento, zoom o menu del browser
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu', 'dblclick', 'selectstart']) {
+  document.addEventListener(ev, (e) => e.preventDefault());
+}
+document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+// ---------------------------------------------------------------- suoni, musica, scritte volanti
+document.addEventListener('pointerdown', () => snd.unlock(), true);
+snd.onReady = () => music.start();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    saveNow();
+    if (playing()) openPause();
+    snd.suspend();
+  } else snd.resume();
+});
+window.addEventListener('pagehide', saveNow);
+R.onContext = (ok) => {
+  if (!ok && playing()) openPause();
+  note(ok ? 'Grafica ripristinata' : 'Grafica sospesa dal sistema: attendi…', { alert: !ok, key: 'gl' });
+};
+R.onSound = (name, x, y) => {
+  const d = Math.hypot(x - R.cam.x, y - R.cam.z);
+  snd.play(name, Math.max(0, 1 - d / (R.cam.dist * 1.1)));
+};
+const popups = [];
+for (let i = 0; i < 8; i++) {
+  const el = document.createElement('div');
+  el.className = 'popup hidden';
+  $('popups').appendChild(el);
+  popups.push({ el, t: 0, x: 0, y: 0, on: false });
+}
+R.onPopup = (x, y, text) => {
+  const p = popups.find((q) => !q.on);
+  if (!p) return;
+  p.on = true;
+  p.t = 0;
+  p.x = x;
+  p.y = y;
+  p.el.textContent = text;
+  p.el.classList.remove('hidden');
+};
+const _sp = { x: 0, y: 0, z: 0 };
+function updatePopups(dt) {
+  for (const p of popups) {
+    if (!p.on) continue;
+    p.t += dt;
+    if (p.t > 1.2) {
+      p.on = false;
+      p.el.classList.add('hidden');
+      continue;
+    }
+    R.worldToScreen(p.x, p.y, 1.6 + p.t * 1.2, _sp);
+    p.el.style.transform = 'translate(' + (_sp.x - 14).toFixed(1) + 'px,' + (_sp.y - 10).toFixed(1) + 'px)';
+    p.el.style.opacity = (1 - p.t / 1.2).toFixed(2);
+  }
+}
+
+// ---------------------------------------------------------------- partita
+const playing = () => G.started && !G.over;
+const myCentre = () => G.sim.buildings.find((b) => b.team === ME && b.type === 'centro');
+
+// Comincia un livello da capo, oppure riprende una partita salvata (saved = {sim, extra}).
+function startMatch(level, saved) {
+  const L = LEVELS[level] || LEVELS[0];
+  G.level = LEVELS.indexOf(L);
+  let sim;
+  if (saved) {
+    const x = saved.extra;
+    sim = G.sim = saved.sim;
+    G.designs = x.designs || defaultDesigns();
+    G.cur = x.cur || G.cur;
+    G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
+    G.guide = x.guide || null;
+    G.releaseAt = x.releaseAt === undefined ? -1 : x.releaseAt;
+    G.speed = x.speed === 2 ? 2 : 1;
+  } else {
+    const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
+    const guided = !!L.tutorial && !params.has('noguide');
+    sim = G.sim = new Sim({ seed, map: L.map });
+    sim.ais[1] = new AI(sim, 1, L.skill, seed + 3, { hold: guided, tiny: !!L.tutorial });
+    if (params.has('auto')) sim.ais[0] = new AI(sim, 0, +params.get('auto') || 0.5, seed + 5); // prove: gioca da solo
+    G.designs = defaultDesigns();
+    G.cur = { ch: 'medio', wp: 'laser' };
+    G.stats = { orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 };
+    G.guide = guided ? { step: 0, entered: false, base: null, probe: 0 } : null;
+    G.releaseAt = -1;
+    G.speed = 1;
+  }
+  R.fogEnabled = !params.has('nofog');
+  R.setSim(sim, ME);
+  G.started = true;
+  G.over = false;
+  G.acc = 0;
+  G.endT = 0;
+  G.placing = null;
+  G.flagMode = 0;
+  G.lastAlert = -99;
+  G.fightT = -99;
+  G.pings.length = 0;
+  G.sel.clear();
+  const c = myCentre(),
+    cam = saved && saved.extra.cam;
+  R.cam.x = cam ? cam.x : c.x + 5;
+  R.cam.z = cam ? cam.z : c.y + 3;
+  R.cam.dist = cam ? cam.dist : 27;
+  for (const id of ['start', 'levels', 'end', 'pause']) show(id, false);
+  show('hud', true);
+  closeDesign();
+  cancelPlacing();
+  clearNotes();
+  resetHud();
+  R.guideRing = null;
+  pulseEl = null;
+  guideHtml = '';
+  $('speedBtn').textContent = G.speed + '×';
+  $('speedBtn').classList.toggle('on', G.speed === 2);
+  setPaused(!!saved);
+  updateHud();
+  minimap.draw();
+  if (!saved) saveNow();
+}
+
+function endMatch() {
+  const sim = G.sim,
+    win = sim.winner === ME,
+    S = sim.teams[ME].stats,
+    L = LEVELS[G.level];
+  const title = $('endTitle');
+  title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
+  title.className = win ? 'win' : 'lose';
+  let why = win ? 'Centro di comando nemico distrutto' : 'Il tuo centro di comando è stato distrutto';
+  if (sim.stalemate) why = 'Cristalli esauriti: conta chi ha conservato più edifici';
+  $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
+  // progressi: vincere sblocca il livello successivo
+  const next = G.level + 1 < LEVELS.length ? G.level + 1 : -1;
+  let fresh = false;
+  if (win) {
+    if (next > 0 && progress.unlocked < next + 1) {
+      progress.unlocked = next + 1;
+      fresh = true;
+    }
+    const best = progress.best[G.level];
+    if (!best || sim.time < best) progress.best[G.level] = Math.round(sim.time);
+    progress.won = Math.max(progress.won || 0, G.level + 1);
+    store.saveProgress(progress);
+  }
+  $('unlock').textContent = fresh ? 'Sbloccato il livello ' + (next + 1) + ': ' + LEVELS[next].name : '';
+  show('unlock', fresh);
+  const rows = [
+    ['Durata', fmtTime(sim.time)],
+    ['Mech costruiti', S.built],
+    ['Mech persi', S.lost],
+    ['Mech nemici distrutti', S.kills],
+    ['Edifici nemici distrutti', S.bKills],
+    ['Cristalli raccolti', S.harvested],
+  ];
+  $('stats').innerHTML = rows.map((r) => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
+  show('nextBtn', win && next > 0);
+  $('againBtn').textContent = win ? 'Rigioca' : 'Riprova';
+  $('againBtn').classList.toggle('green', !win);
+  show('end', true);
+  show('hud', false);
+  show('pause', false);
+  closeDesign();
+  cancelPlacing();
+  store.clearMatch();
+  snd.play(win ? 'win' : 'lose');
+}
+
+function setPaused(p) {
+  G.paused = p;
+  if (!p) G.menuOpen = false;
+  show('pause', G.menuOpen && playing());
+  show('pausebanner', p && !G.menuOpen && playing());
+  $('hud').classList.toggle('paused', p && !G.menuOpen);
+  $('pauseBtn').classList.toggle('on', p);
+  if (p) saveNow();
+}
+function openPause() {
+  if (!playing()) return;
+  G.menuOpen = true;
+  $('pauseSub').textContent =
+    'Livello ' + (G.level + 1) + ' · ' + LEVELS[G.level].name + ' · ' + fmtTime(G.sim.time);
+  $('pMusic').classList.toggle('yes', snd.musicOn);
+  $('pSfx').classList.toggle('yes', snd.sfxOn);
+  restartArm = false;
+  $('pRestart').textContent = 'Ricomincia livello';
+  setPaused(true);
+}
+keyHooks.pause = () => {
+  if (G.paused) setPaused(false);
+  else openPause();
+};
+
+function stepSim(n) {
+  const sim = G.sim;
+  for (let i = 0; i < n; i++) {
+    sim.step();
+    if (sim.events.length) {
+      R.handleEvents(sim.events);
+      gameEvents(sim.events);
+      sim.events.length = 0;
+    }
+  }
+  if (G.releaseAt > 0 && sim.time >= G.releaseAt) releaseEnemy();
+}
+// la guida ha finito di tenere fermo l'avversario: da ora attacca, ma solo con piccoli gruppi
+function releaseEnemy() {
+  const ai = G.sim.ais[1];
+  G.releaseAt = -1;
+  if (!ai || !ai.hold) return;
+  ai.hold = false;
+  ai.nextAttackT = G.sim.time + 25;
+}
+
+function gameEvents(events) {
+  const sim = G.sim;
+  for (const e of events) {
+    if (e.t === 'over') {
+      G.over = true;
+      G.endT = 2.6;
+      G.sel.clear();
+      show('pause', false);
+      show('pausebanner', false);
+    } else if (e.t === 'shot' || e.t === 'launch') {
+      if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
+    } else if (e.team !== ME) continue;
+    else if (e.t === 'built') {
+      const go = { x: e.x, y: e.y };
+      ping(e.x, e.y, '#7df0a8');
+      if (e.type === 'laboratorio') {
+        note('Laboratorio pronto. Sbloccati: telaio pesante, missili, torretta di livello 3', {
+          good: true,
+          go,
+          ms: 9000,
+        });
+      } else note(BUILDINGS[e.type].name + ' pronta', { good: true, go, key: 'built' + e.type });
+    } else if (e.t === 'unit') {
+      const name = e.kind === 'harv' ? 'Raccoglitore' : designName(e.ch, e.wp);
+      note(name + ' pronto', { good: true, go: { x: e.x, y: e.y }, key: 'unit', ms: 3500 });
+    } else if (e.t === 'upgraded') {
+      note('Torretta potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
+    } else if (e.t === 'die' && e.b && e.type !== 'centro') {
+      note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
+    }
+  }
+  const L = sim.teams[ME].lastHit;
+  if (L.t > G.lastAlert + 14 && sim.time - L.t < 0.2) {
+    G.lastAlert = L.t;
+    note('La base è sotto attacco!', { alert: true, go: { x: L.x, y: L.y }, key: 'alert' });
+    snd.play('alert');
+    ping(L.x, L.y, '#ff5a3c', 3);
+  }
+}
+
+// ---------------------------------------------------------------- salvataggio automatico
+function saveNow() {
+  if (!playing() || !G.sim || params.has('nosave')) return;
+  const t0 = performance.now();
+  G.saveSize = store.saveMatch(G.sim, {
+    level: G.level,
+    name: LEVELS[G.level].name,
+    time: Math.floor(G.sim.time),
+    cam: { x: R.cam.x, z: R.cam.z, dist: R.cam.dist },
+    speed: G.speed,
+    designs: G.designs,
+    cur: G.cur,
+    stats: G.stats,
+    guide: G.guide,
+    releaseAt: G.releaseAt,
+  });
+  G.saveMs = performance.now() - t0;
+}
+
+// ---------------------------------------------------------------- ciclo principale
+let lastTs = 0,
+  fAcc = 0,
+  fN = 0,
+  hudT = 0,
+  mmT = 0,
+  saveT = 0;
+function loop(ts) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0.016);
+  lastTs = ts;
+  if (!G.sim || R.lost) return;
+  const running = G.started && !G.paused && !G.manual;
+  if (running) {
+    G.acc += dt * G.speed;
+    let n = Math.floor(G.acc / TICK);
+    G.acc -= n * TICK;
+    if (n > 8) n = 8;
+    stepSim(n);
+    saveT += dt;
+    if (saveT > 10) {
+      saveT = 0;
+      saveNow();
+    }
+  }
+  if (G.over && G.endT > 0) {
+    G.endT -= dt;
+    if (G.endT <= 0) endMatch();
+  }
+  if (!G.started) {
+    // dietro ai menu la visuale gira lentamente sulla base
+    const t = ts / 1000;
+    R.cam.x = 17 + Math.sin(t * 0.13) * 4;
+    R.cam.z = 14 + Math.cos(t * 0.1) * 3;
+  }
+  keysPan(dt);
+  R.frame(dt, G.manual ? 1 : G.acc / TICK, running || G.over || !G.started || G.manual);
+  updatePopups(dt);
+  if (G.started) {
+    hudT -= dt;
+    if (hudT <= 0) {
+      hudT = 0.15;
+      updateHud();
+    }
+    mmT -= dt;
+    if (mmT <= 0) {
+      mmT = 0.2;
+      minimap.draw();
+    }
+    for (let i = G.pings.length - 1; i >= 0; i--) {
+      G.pings[i].t -= dt;
+      if (G.pings[i].t <= 0) G.pings.splice(i, 1);
+    }
+    music.setIntensity(playing() && G.sim.time - G.fightT < 7 ? 1 : 0);
+  }
+  // se i fotogrammi sono lenti si abbassa la qualità (mai durante le prove con qualità fissata)
+  if (!G.qLock && running) {
+    fAcc += dt;
+    fN++;
+    if (fN >= 100) {
+      if (fAcc / fN > 0.027 && R.quality < 3) R.setQuality(R.quality + 1);
+      fAcc = 0;
+      fN = 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- guida del primo livello
+let pulseEl = null,
+  guideHtml = '';
+const guideApi = {
+  menuOpen: buildMenuOpen,
+  prodHidden: () => $('hud').classList.contains('bsel'),
+  jump,
+  // l'esploratore nemico viene mandato vicino alla base del giocatore, fuori dal tiro del centro di comando
+  probe() {
+    const g = G.guide,
+      sim = G.sim;
+    if (g.probe && sim.byId.has(g.probe)) return;
+    const u = sim.units.find((q) => q.team !== ME && q.kind === 'mech');
+    g.probe = u ? u.id : -1;
+    if (u) this.sendProbe(u);
+  },
+  sendProbe(u) {
+    const c = myCentre(),
+      k = 7.2 / Math.SQRT2;
+    const tx = c.x + (c.x < 36 ? k : -k),
+      ty = c.y + (c.y < 36 ? k : -k);
+    if (
+      Math.hypot(u.x - tx, u.y - ty) > 3 &&
+      !(u.order && u.order.type === 'move' && Math.hypot(u.order.x - tx, u.order.y - ty) < 3)
+    ) {
+      G.sim.cmd(1 - ME, { c: 'move', ids: [u.id], x: tx, y: ty });
+    }
+  },
+  probeUnit() {
+    const g = G.guide;
+    return g.probe > 0 ? G.sim.byId.get(g.probe) : null;
+  },
+  probeGone() {
+    return G.guide.probe !== 0 && !this.probeUnit();
+  },
+  probeVisible() {
+    const u = this.probeUnit();
+    return !!u && R.seen(u.x, u.y);
+  },
+  probeRing() {
+    const u = this.probeUnit();
+    if (u) this.sendProbe(u);
+    return u && R.seen(u.x, u.y) ? { x: u.x, y: u.y, size: 2.8 } : null;
+  },
+  releaseIn(sec) {
+    const t = G.sim.time + sec;
+    G.releaseAt = G.releaseAt > 0 ? Math.min(G.releaseAt, t) : t;
+  },
+  showEnemySide() {
+    const b = G.sim.buildings.find((q) => q.team !== ME && q.type === 'centro');
+    if (b) ping(b.x, b.y, '#ff5a3c', 12);
+  },
+};
+const guideCtx = { G, sim: null, ME, base: null, api: guideApi };
+function setPulse(el) {
+  if (el === pulseEl) return;
+  if (pulseEl) pulseEl.classList.remove('pulse');
+  pulseEl = el;
+  if (el) el.classList.add('pulse');
+}
+function guideTick() {
+  const g = G.guide;
+  if (!g || !playing()) {
+    show('guide', false);
+    setPulse(null);
+    R.guideRing = null;
+    return;
+  }
+  const c = guideCtx;
+  c.sim = G.sim;
+  let st = STEPS[g.step];
+  for (let guard = 0; st && guard < STEPS.length; guard++) {
+    if (!g.entered) {
+      g.entered = true;
+      g.base = Object.assign({}, G.stats);
+      c.base = g.base;
+      if (st.enter) st.enter(c);
+    }
+    c.base = g.base;
+    if (!st.done(c)) break;
+    g.step++;
+    g.entered = false;
+    st = STEPS[g.step];
+    snd.play('step');
+  }
+  if (!st) {
+    endGuide();
+    return;
+  }
+  const html = typeof st.text === 'function' ? st.text(c) : st.text;
+  if (html !== guideHtml) {
+    guideHtml = html;
+    $('guideText').innerHTML = html;
+  }
+  $('guideN').textContent = g.step + 1 + '/' + STEPS.length;
+  show('guideOk', !!st.ok);
+  show('guideSkip', !st.ok);
+  show('guide', !G.designOpen && !G.menuOpen);
+  const q = st.btn ? st.btn(c) : null;
+  setPulse(q ? document.querySelector(q) : null);
+  R.guideRing = st.world ? st.world(c) : null;
+}
+function endGuide() {
+  G.guide = null;
+  prefs.guideDone = true;
+  store.savePrefs(prefs);
+  guideHtml = '';
+  if (G.sim.ais[1] && G.sim.ais[1].hold && G.releaseAt < 0) guideApi.releaseIn(60);
+  guideTick();
+}
+hooks.guide = guideTick;
+$('guideOk').addEventListener('click', () => {
+  snd.play('click');
+  if (!G.guide) return;
+  G.guide.step++;
+  G.guide.entered = false;
+  guideTick();
+});
+$('guideSkip').addEventListener('click', () => {
+  snd.play('click');
+  endGuide();
+  note('Guida chiusa. Il nemico resta tranquillo ancora per un minuto.', { key: 'guide', ms: 4500 });
+});
+
+// ---------------------------------------------------------------- pulsanti del gioco
+$('pauseBtn').addEventListener('click', () => {
+  snd.play('click');
+  openPause();
+});
+$('resumeBtn').addEventListener('click', () => {
+  snd.play('click');
+  setPaused(false);
+});
+$('speedBtn').addEventListener('click', () => {
+  snd.play('click');
+  G.speed = G.speed === 1 ? 2 : 1;
+  $('speedBtn').textContent = G.speed + '×';
+  $('speedBtn').classList.toggle('on', G.speed === 2);
+});
+$('allBtn').addEventListener('click', () => {
+  snd.play('click');
+  selectAll();
+});
+$('homeBtn').addEventListener('click', () => {
+  snd.play('click');
+  const c = myCentre();
+  if (c) jump(c.x + 3, c.y + 2);
+});
+
+// ---------------------------------------------------------------- menu di pausa
+let restartArm = false;
+$('pResume').addEventListener('click', () => {
+  snd.play('click');
+  setPaused(false);
+});
+$('pLook').addEventListener('click', () => {
+  snd.play('click');
+  G.menuOpen = false;
+  setPaused(true);
+});
+$('pMusic').addEventListener('click', () => {
+  prefs.music = !prefs.music;
+  snd.setMusic(prefs.music);
+  store.savePrefs(prefs);
+  $('pMusic').classList.toggle('yes', prefs.music);
+  snd.play('click');
+});
+$('pSfx').addEventListener('click', () => {
+  prefs.sfx = !prefs.sfx;
+  snd.setSfx(prefs.sfx);
+  store.savePrefs(prefs);
+  $('pSfx').classList.toggle('yes', prefs.sfx);
+  snd.play('click');
+});
+$('pRestart').addEventListener('click', () => {
+  snd.play('click');
+  if (!restartArm) {
+    // secondo tocco di conferma: si perde la partita in corso
+    restartArm = true;
+    $('pRestart').textContent = 'Sicuro? Tocca ancora';
+    return;
+  }
+  store.clearMatch();
+  startMatch(G.level);
+});
+$('pExit').addEventListener('click', () => {
+  snd.play('click');
+  saveNow();
+  showMenu();
+});
+
+// ---------------------------------------------------------------- menu principale e scelta del livello
+// dietro ai menu si vede una base: una partita ferma, senza nebbia
+function menuScene() {
+  G.sim = new Sim({ seed: 1, map: LEVELS[Math.min(progress.unlocked, LEVELS.length) - 1].map });
+  R.fogEnabled = false;
+  R.setSim(G.sim, ME);
+  R.cam.x = 16;
+  R.cam.z = 14;
+  R.cam.dist = 30;
+  R.guideRing = null;
+}
+function showMenu() {
+  G.started = false;
+  G.over = false;
+  G.paused = false;
+  G.menuOpen = false;
+  closeDesign();
+  cancelPlacing();
+  clearNotes();
+  G.sel.clear();
+  menuScene();
+  for (const id of ['end', 'hud', 'pause', 'levels']) show(id, false);
+  const sv = store.hasMatch();
+  show('continueBtn', !!sv);
+  if (sv)
+    $('continueSub').textContent = 'Livello ' + (sv.level + 1) + ' · ' + sv.name + ' · ' + fmtTime(sv.time);
+  $('playBtn').classList.toggle('green', !sv);
+  $('playTxt').textContent = sv ? 'Scegli il livello' : 'Gioca';
+  show('start', true);
+}
+let armLevel = -1;
+function showLevels() {
+  armLevel = -1;
+  progress = store.loadProgress();
+  const saved = store.hasMatch();
+  const list = $('lvlList');
+  list.innerHTML = LEVELS.map((L, i) => {
+    const open = i < progress.unlocked,
+      won = (progress.won || 0) > i || progress.unlocked > i + 1;
+    return (
+      '<div class="lvl' +
+      (open ? '' : ' locked') +
+      '" data-i="' +
+      i +
+      '"><canvas></canvas><div class="num">' +
+      (i + 1) +
+      '</div>' +
+      (won ? '<div class="done">' + icon('ok') + 'Vinto</div>' : '') +
+      '<b>' +
+      L.name +
+      '</b><p>' +
+      L.text +
+      '</p>' +
+      (open
+        ? '<div class="btn' + (won ? '' : ' green') + '">' + (won ? 'Rigioca' : 'Gioca') + '</div>'
+        : '<div class="btn off">' + icon('lock') + 'Vinci il livello ' + i + '</div>') +
+      '</div>'
+    );
+  }).join('');
+  [...list.children].forEach((el, i) => drawMapThumb(el.querySelector('canvas'), LEVELS[i].map));
+  $('lvlNote').textContent = saved
+    ? "C'è una partita salvata: cominciandone un'altra si perde."
+    : 'Altri livelli in arrivo';
+  show('start', false);
+  show('levels', true);
+}
+$('lvlList').addEventListener('click', (e) => {
+  const el = e.target.closest('.lvl');
+  if (!el || !e.target.closest('.btn')) return;
+  const i = +el.dataset.i;
+  if (i >= progress.unlocked) {
+    snd.play('error');
+    return;
+  }
+  snd.play('click');
+  if (store.hasMatch() && armLevel !== i) {
+    // conferma: la partita salvata verrà sostituita
+    armLevel = i;
+    for (const b of $('lvlList').querySelectorAll('.btn:not(.off)'))
+      b.textContent = b.closest('.lvl') === el ? 'Confermi?' : 'Gioca';
+    return;
+  }
+  store.clearMatch();
+  startMatch(i);
+});
+$('playBtn').addEventListener('click', () => {
+  snd.unlock();
+  snd.play('click');
+  showLevels();
+});
+$('lvlBack').addEventListener('click', () => {
+  snd.play('click');
+  showMenu();
+});
+$('continueBtn').addEventListener('click', () => {
+  snd.unlock();
+  snd.play('click');
+  const saved = store.loadMatch();
+  if (!saved) {
+    note('Il salvataggio non è più leggibile', { alert: true });
+    showMenu();
+    return;
+  }
+  startMatch(saved.extra.level, saved);
+});
+$('nextBtn').addEventListener('click', () => {
+  snd.play('click');
+  startMatch(G.level + 1);
+});
+$('againBtn').addEventListener('click', () => {
+  snd.play('click');
+  startMatch(G.level);
+});
+$('menuBtn').addEventListener('click', () => {
+  snd.play('click');
+  showMenu();
+});
+
+// ---------------------------------------------------------------- avvio
+hooks.refresh = updateHud;
+layout();
+showMenu();
+requestAnimationFrame(loop);
+if (params.has('level')) startMatch(+params.get('level') - 1); // prove: entra subito in un livello
+
+// accesso per le prove automatiche e per lo strumento di pubblicazione
+window.__pm = {
+  G,
+  R,
+  snd,
+  music,
+  store,
+  LEVELS,
+  STEPS,
+  stepSim,
+  startMatch,
+  endMatch,
+  updateHud,
+  setPaused,
+  openPause,
+  pick,
+  saveNow,
+  showMenu,
+  showLevels,
+  canvas,
+  drawMinimap: () => minimap.draw(),
+};
