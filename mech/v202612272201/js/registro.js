@@ -94,7 +94,9 @@ function situation(sim) {
     for (const q of sim.buildings) if (q.team === t) b[q.type] = (b[q.type] || 0) + 1;
     return { cristalli: Math.round(sim.teams[t].money), mech: sim.mechCount(t), edifici: b, conti: S };
   };
-  return { io: side(ME), nemico: side(1 - ME) };
+  const out = { io: side(ME), nemico: side(1) };
+  if (sim.nt > 2) out.nemico2 = side(2);
+  return out;
 }
 // type: minuto, pausa, uscita, fine
 export function flush(type, extra) {

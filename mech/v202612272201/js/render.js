@@ -1,12 +1,12 @@
 // Progetto Mech - disegno della scena con three.js (WebGL).
 import * as THREE from '../vendor/three.module.js';
-import { N, CHASSIS, BUILDINGS, HARV, gunOf } from './sim.js';
+import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, gunOf, isTurret } from './sim.js';
 import * as GFX from './gfx.js';
+import { Terrain, MARGIN, FLY } from './terrain.js';
 
 const TILT = (52 * Math.PI) / 180; // inclinazione della visuale
 const FWD = new THREE.Vector3(1, 0, -1).normalize(); // "in alto" sullo schermo
 const RIGHT = new THREE.Vector3(1, 0, 1).normalize(); // "a destra" sullo schermo
-const G = N + GFX.GROUND_MARGIN * 2;
 const _m1 = new THREE.Matrix4(),
   _m2 = new THREE.Matrix4(),
   _m3 = new THREE.Matrix4(),
@@ -23,6 +23,11 @@ const TEAM_LIN = GFX.TEAM_COLORS.map((h) => {
   return [c.r, c.g, c.b];
 });
 const WHITE_LIN = [1, 1, 1];
+export function setTeamColor(t, hex) {
+  GFX.setTeamColor(t, hex);
+  const c = new THREE.Color(hex);
+  TEAM_LIN[t] = [c.r, c.g, c.b];
+}
 
 // ---- piccoli aiuti per le matrici (senza creare oggetti a ogni fotogramma)
 function mBase(out, x, y, z, ry) {
@@ -125,14 +130,22 @@ function legIK(base, side, d, phase, mv, H, out, o) {
   mLocal(out[o + 1], base, kx, ky, z, p2, s);
   mLocal(out[o + 2], base, ax, ay - footH, z, 0, s);
 }
-function mechMatrices(out, x, z, dir, aim, ch, phase, mv, recoil, bob) {
+function mechMatrices(out, x, z, dir, aim, ch, phase, mv, recoil, bob, y0 = 0) {
   const d = GFX.MECH_DIM[ch];
   const H = d.hipY + Math.abs(Math.sin(phase * Math.PI * 2)) * 0.035 * mv + bob;
-  mBase(_m1, x, 0, z, -dir);
+  if (ch === 'volante') {
+    // si inclina in avanti quando avanza
+    mBase(_m1, x, y0, z, -dir);
+    mLocal(out[0], _m1, 0, d.hipY + bob * 5, 0, -0.16 * mv, 1);
+    mBase(_m2, x, y0, z, -aim);
+    mLocal(out[7], _m2, -recoil * 0.09, d.hipY + 0.07 + bob * 5, 0, recoil * 0.05, 1);
+    return;
+  }
+  mBase(_m1, x, y0, z, -dir);
   mLocal(out[0], _m1, 0, H, 0, 0, 1);
   legIK(_m1, -1, d, phase, mv, H, out, 1);
   legIK(_m1, 1, d, (phase + 0.5) % 1, mv, H, out, 4);
-  mBase(_m2, x, 0, z, -aim);
+  mBase(_m2, x, y0, z, -aim);
   mLocal(out[7], _m2, -recoil * 0.09, H + 0.1 * d.s, 0, recoil * 0.05, 1);
 }
 
@@ -180,27 +193,22 @@ export class Renderer {
     this.scene.add(sun.target);
 
     // ---- nebbia di guerra: una piccola immagine N x N letta da tutti i materiali
-    this.fogData = new Uint8Array(N * N).fill(255);
-    this.fogCur = new Float32Array(N * N).fill(255);
-    this.fogTex = new THREE.DataTexture(this.fogData, N, N, THREE.RedFormat, THREE.UnsignedByteType);
-    this.fogTex.magFilter = this.fogTex.minFilter = THREE.LinearFilter;
-    this.fogTex.needsUpdate = true;
-    // zona edificabile: un'altra immagine N x N, accesa solo mentre si piazza un edificio
-    this.maskData = new Uint8Array(N * N);
-    this.maskTex = new THREE.DataTexture(this.maskData, N, N, THREE.RedFormat, THREE.UnsignedByteType);
-    this.maskTex.magFilter = this.maskTex.minFilter = THREE.LinearFilter;
-    this.maskTex.needsUpdate = true;
     this.shared = {
-      uFog: { value: this.fogTex },
+      uFog: { value: null },
+      uN: { value: N },
+      uG: { value: N + MARGIN * 2 },
+      uT: { value: 0 },
       uFogOn: { value: 1 },
       uMacro: { value: null },
-      uMask: { value: this.maskTex },
+      uMask: { value: null },
       uMaskOn: { value: 0 },
     };
 
+    this._gridTextures();
     this.matFx = this._material('fx'); // pezzi con colore di squadra e parti luminose
     this.matPlain = this._material('plain'); // detriti
     this.matRock = this._material('plain'); // rocce (prendono la tinta della mappa)
+    this.matWater = this._material('water');
     this._buildWorld();
     this._buildPools();
     this._buildOverlays();
@@ -221,6 +229,32 @@ export class Renderer {
     this.onPopup = null;
   }
 
+  // immagini N x N della nebbia e della zona edificabile: si rifanno quando cambia la grandezza della mappa
+  _gridTextures() {
+    if (this.gridN === N) return;
+    this.gridN = N;
+    if (this.fogTex) {
+      this.fogTex.dispose();
+      this.maskTex.dispose();
+    }
+    const tex = (data) => {
+      const t = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+      t.magFilter = t.minFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+    this.fogData = new Uint8Array(N * N).fill(255);
+    this.fogCur = new Float32Array(N * N).fill(255);
+    this.fogTex = tex(this.fogData);
+    this.maskData = new Uint8Array(N * N);
+    this.maskTex = tex(this.maskData);
+    const S = this.shared;
+    S.uFog.value = this.fogTex;
+    S.uMask.value = this.maskTex;
+    S.uN.value = N;
+    S.uG.value = N + MARGIN * 2;
+  }
+
   _material(kind) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this._patch(m, kind);
@@ -229,17 +263,21 @@ export class Renderer {
   _patch(m, kind) {
     const shared = this.shared,
       fx = kind === 'fx',
-      ground = kind === 'ground';
+      ground = kind === 'ground',
+      water = kind === 'water';
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uFog = shared.uFog;
       sh.uniforms.uFogOn = shared.uFogOn;
+      sh.uniforms.uN = shared.uN;
+      sh.uniforms.uG = shared.uG;
+      if (water) sh.uniforms.uT = shared.uT;
       if (ground) {
         sh.uniforms.uMacro = shared.uMacro;
         sh.uniforms.uMask = shared.uMask;
         sh.uniforms.uMaskOn = shared.uMaskOn;
       }
       let v =
-        'varying vec2 vFogUv;\n' +
+        'uniform float uN;\nuniform float uG;\nvarying vec2 vFogUv;\n' +
         (fx ? 'attribute vec2 aFx;\nvarying float vGlow;\n' : '') +
         (ground ? 'varying vec2 vMacroUv;\n' : '') +
         sh.vertexShader;
@@ -250,15 +288,13 @@ export class Renderer {
         );
       v = v.replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\n vec4 fwp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n fwp = instanceMatrix * fwp;\n#endif\n fwp = modelMatrix * fwp;\n vFogUv = fwp.xz / ' +
-          N.toFixed(1) +
-          ';' +
+        '#include <project_vertex>\n vec4 fwp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n fwp = instanceMatrix * fwp;\n#endif\n fwp = modelMatrix * fwp;\n vFogUv = fwp.xz / uN;' +
           (ground
-            ? '\n vMacroUv = (fwp.xz + ' + GFX.GROUND_MARGIN.toFixed(1) + ') / ' + G.toFixed(1) + ';'
+            ? '\n vMacroUv = (fwp.xz + ' + MARGIN.toFixed(1) + ') / uG;'
             : ''),
       );
       let f =
-        'uniform sampler2D uFog;\nuniform float uFogOn;\nvarying vec2 vFogUv;\n' +
+        'uniform float uN;\nuniform float uT;\nuniform sampler2D uFog;\nuniform float uFogOn;\nvarying vec2 vFogUv;\n' +
         (fx ? 'varying float vGlow;\n' : '') +
         (ground
           ? 'uniform sampler2D uMacro;\nuniform sampler2D uMask;\nuniform float uMaskOn;\nvarying vec2 vMacroUv;\n'
@@ -274,6 +310,18 @@ export class Renderer {
           '#include <map_fragment>',
           '#include <map_fragment>\n diffuseColor.rgb *= texture2D(uMacro, vMacroUv).rgb * 2.0;',
         );
+      if (water)
+        // increspature che scorrono, con creste chiare
+        f = f.replace(
+          '#include <map_fragment>',
+          [
+            '#include <map_fragment>',
+            '{ vec2 w = vFogUv * uN;',
+            '  float r = sin(w.x * 1.3 + uT * 0.9 + sin(w.y * 0.9 + uT * 0.6) * 1.4) * sin(w.y * 1.6 - uT * 0.7 + sin(w.x * 0.7) * 1.3);',
+            '  diffuseColor.rgb *= 0.84 + 0.3 * smoothstep(-0.3, 0.9, r);',
+            '  diffuseColor.rgb += smoothstep(0.86, 0.93, r) * 0.22; }',
+          ].join('\n'),
+        );
       f = f.replace(
         '#include <dithering_fragment>',
         [
@@ -286,9 +334,7 @@ export class Renderer {
           ground
             ? [
                 'if (uMaskOn > 0.5) { float mk = smoothstep(0.35, 0.65, texture2D(uMask, vFogUv).r);',
-                '  vec2 gr = abs(fract(vFogUv * ' +
-                  N.toFixed(1) +
-                  ') - 0.5); float line = smoothstep(0.44, 0.5, max(gr.x, gr.y));',
+                '  vec2 gr = abs(fract(vFogUv * uN) - 0.5); float line = smoothstep(0.44, 0.5, max(gr.x, gr.y));',
                 '  vec3 okC = gl_FragColor.rgb * vec3(0.62, 1.0, 0.68) + vec3(0.02, 0.16, 0.05) + line * vec3(0.05, 0.16, 0.08);',
                 '  gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.5, okC, mk); }',
               ].join('\n')
@@ -304,29 +350,20 @@ export class Renderer {
 
   _buildWorld() {
     const sc = this.scene;
-    // terreno
-    const detail = GFX.groundDetailTexture();
-    detail.repeat.set(G / 14, G / 14);
-    this.detailTex = detail;
-    const gm = new THREE.MeshLambertMaterial({ map: detail });
+    // terreno, pareti e acqua: la forma arriva con la mappa (_buildMap)
+    const gm = new THREE.MeshLambertMaterial({ map: GFX.groundDetailTexture() });
     this._patch(gm, 'ground');
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G), gm);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(N / 2, 0, N / 2);
-    ground.receiveShadow = true;
-    ground.matrixAutoUpdate = false;
-    ground.updateMatrix();
-    sc.add(ground);
-    this.ground = ground;
-    // pareti dell'altopiano e pianura verde-acqua attorno
-    const cliff = (this.cliff = new THREE.Mesh(
-      new THREE.BoxGeometry(G, 6, G),
+    this.ground = new THREE.Mesh(new THREE.BufferGeometry(), gm);
+    this.ground.receiveShadow = true;
+    this.cliff = new THREE.Mesh(
+      new THREE.BufferGeometry(),
       new THREE.MeshLambertMaterial({ color: 0x4a3a30 }),
-    ));
-    cliff.position.set(N / 2, -3.02, N / 2);
-    cliff.matrixAutoUpdate = false;
-    cliff.updateMatrix();
-    sc.add(cliff);
+    );
+    for (const m of [this.ground, this.cliff]) {
+      m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
+      sc.add(m);
+    }
     const sea = (this.sea = new THREE.Mesh(
       new THREE.PlaneGeometry(600, 600),
       new THREE.MeshLambertMaterial({ color: 0x2c9a8b }),
@@ -337,6 +374,7 @@ export class Renderer {
     sea.updateMatrix();
     sc.add(sea);
     this.rocks = null;
+    this.land = []; // pezzi del terreno che cambiano con la mappa
     this.crystalBase = null;
   }
 
@@ -418,7 +456,7 @@ export class Renderer {
     dg.setIndex([0, 2, 1, 0, 3, 2]);
     this.dPos = new THREE.InstancedBufferAttribute(new Float32Array(DC * 4), 4);
     this.dCol = new THREE.InstancedBufferAttribute(new Float32Array(DC * 4), 4);
-    this.dCell = new THREE.InstancedBufferAttribute(new Float32Array(DC), 1);
+    this.dCell = new THREE.InstancedBufferAttribute(new Float32Array(DC * 4), 4); // casella, altezza, pendenze
     for (const a of [this.dPos, this.dCol, this.dCell]) a.setUsage(THREE.DynamicDrawUsage);
     dg.setAttribute('aPos', this.dPos);
     dg.setAttribute('aCol', this.dCol);
@@ -427,10 +465,10 @@ export class Renderer {
       uniforms: { tex: { value: GFX.decalAtlas() } },
       transparent: true,
       depthWrite: false,
-      vertexShader: `attribute vec4 aPos; attribute vec4 aCol; attribute float aCell; varying vec2 vUv; varying vec4 vCol;
+      vertexShader: `attribute vec4 aPos; attribute vec4 aCol; attribute vec4 aCell; varying vec2 vUv; varying vec4 vCol;
         void main(){ float c = cos(aPos.w), s = sin(aPos.w); vec2 p = position.xz * aPos.z; p = vec2(p.x*c - p.y*s, p.x*s + p.y*c);
-          gl_Position = projectionMatrix * viewMatrix * vec4(aPos.x + p.x, 0.04 + aCell * 0.004, aPos.y + p.y, 1.0);
-          vec2 cell = vec2(mod(aCell, 4.0), floor(aCell / 4.0)); vUv = vec2((uv.x + cell.x) * 0.25, (uv.y + 1.0 - cell.y) * 0.5); vCol = aCol; }`,
+          gl_Position = projectionMatrix * viewMatrix * vec4(aPos.x + p.x, aCell.y + 0.04 + aCell.x * 0.004 + p.x * aCell.z + p.y * aCell.w, aPos.y + p.y, 1.0);
+          vec2 cell = vec2(mod(aCell.x, 4.0), floor(aCell.x / 4.0)); vUv = vec2((uv.x + cell.x) * 0.25, (uv.y + 1.0 - cell.y) * 0.5); vCol = aCol; }`,
       fragmentShader: `uniform sampler2D tex; varying vec2 vUv; varying vec4 vCol; void main(){ float a = texture2D(tex, vUv).a * vCol.a; if (a < 0.01) discard; gl_FragColor = vec4(vCol.rgb, a); }`,
     });
     this.decals = new THREE.Mesh(dg, dm);
@@ -603,30 +641,21 @@ export class Renderer {
     }
   }
   _pvMech(ch, wp, phase, mv, team = 0) {
-    mechMatrices(MECH_M, 0, 0, 0, 0, ch, phase, mv, 0, 0);
+    mechMatrices(MECH_M, 0, 0, 0, 0, ch, phase, mv, 0, 0, ch === 'volante' ? 0.35 : 0);
     const key = ch + ':' + wp + ':' + team;
     if (this.pvKey !== key) {
       this._pvClear();
       this.pvKey = key;
       this.upperPool(ch, wp);
-      this.pvParts = [
-        this._pvMesh(this.hipGeo[ch], MECH_M[0], team),
-        this._pvMesh(this.legGeo.thigh, [MECH_M[1], MECH_M[4]], team),
-        this._pvMesh(this.legGeo.shin, [MECH_M[2], MECH_M[5]], team),
-        this._pvMesh(this.legGeo.foot, [MECH_M[3], MECH_M[6]], team),
-        this._pvMesh(this.upperGeo[ch + ':' + wp], MECH_M[7], team),
-      ];
-    } else {
-      const P = this.pvParts;
-      P[0].setMatrixAt(0, MECH_M[0]);
-      P[1].setMatrixAt(0, MECH_M[1]);
-      P[1].setMatrixAt(1, MECH_M[4]);
-      P[2].setMatrixAt(0, MECH_M[2]);
-      P[2].setMatrixAt(1, MECH_M[5]);
-      P[3].setMatrixAt(0, MECH_M[3]);
-      P[3].setMatrixAt(1, MECH_M[6]);
-      P[4].setMatrixAt(0, MECH_M[7]);
-      for (const p of P) p.instanceMatrix.needsUpdate = true;
+      const add = (geo, ids) => ({ ids, m: this._pvMesh(geo, ids.map((i) => MECH_M[i]), team) });
+      this.pvParts = [add(this.hipGeo[ch], [0]), add(this.upperGeo[ch + ':' + wp], [7])];
+      if (ch !== 'volante')
+        this.pvParts.push(add(this.legGeo.thigh, [1, 4]), add(this.legGeo.shin, [2, 5]), add(this.legGeo.foot, [3, 6]));
+      return;
+    }
+    for (const p of this.pvParts) {
+      p.ids.forEach((i, k) => p.m.setMatrixAt(k, MECH_M[i]));
+      p.m.instanceMatrix.needsUpdate = true;
     }
   }
   setPreview(rect, ch, wp) {
@@ -644,7 +673,7 @@ export class Renderer {
       w = 1.2;
     if (kind === 'mech') {
       this._pvMech(a, b, 0.12, 1);
-      h = GFX.MECH_DIM[a].h;
+      h = GFX.MECH_DIM[a].h + (a === 'volante' ? 0.4 : 0);
       w = 1.25 * GFX.MECH_DIM[a].s;
     } else if (kind === 'harv') {
       this._pvMesh(this.harvGeo, new THREE.Matrix4(), 0);
@@ -741,25 +770,48 @@ export class Renderer {
   // rocce, terreno e luci della mappa: si rifanno solo quando la mappa cambia
   _buildMap(sim) {
     this.mapId = sim.mapId;
-    if (this.rocks) {
-      this.scene.remove(this.rocks);
-      this.rocks.geometry.dispose();
+    this._gridTextures();
+    for (const m of this.land) {
+      this.scene.remove(m);
+      m.geometry.dispose();
     }
+    this.land.length = 0;
     if (this.shared.uMacro.value) this.shared.uMacro.value.dispose();
     if (this.pCrystal) {
       this.scene.remove(this.pCrystal.mesh);
       this.pCrystal.mesh.dispose();
     }
+    const L = sim.map.look,
+      T = (this.terrain = new Terrain(sim.map)),
+      G = T.G;
     this.shared.uMacro.value = GFX.groundMacroTexture(sim.map);
-    this.rocks = new THREE.Mesh(GFX.rockGeometry(sim.rock), this.matRock);
-    this.rocks.castShadow = true;
-    this.rocks.receiveShadow = true;
-    this.rocks.matrixAutoUpdate = false;
-    this.scene.add(this.rocks);
+    this.ground.geometry.dispose();
+    this.ground.geometry = T.groundGeometry();
+    this.ground.material.map = GFX.groundDetailTexture(L.style);
+    this.cliff.geometry.dispose();
+    const box = (this.cliff.geometry = new THREE.BoxGeometry(G, 6, G).translate(N / 2, -3.02, N / 2));
+    box.setIndex(Array.from(box.index.array).filter((_, i) => i < 12 || i >= 18)); // senza il coperchio
+    this.sea.position.set(N / 2, -5, N / 2);
+    this.sea.updateMatrix();
+    const add = (geo, mat, shadow) => {
+      if (!geo) return null;
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = shadow;
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      this.land.push(m);
+      return m;
+    };
+    this.rocks = add(T.rockGeometry(), this.matRock, true);
+    add(T.propsGeometry(L.tree || 0x4f8f3a), this.matPlain, true);
+    add(T.waterGeometry(), this.matWater, false);
+    this.matWater.color.set(L.water || 0x2f8fd0);
+    this.matWater.emissive.set(L.lava ? 0xb03008 : 0x000000);
     let cells = 0;
     for (const f of sim.fields) cells += f.cells.length;
     this.pCrystal = new Inst(this.scene, this.crystalGeo, this.matFx, cells * 3, true, false);
-    const L = sim.map.look;
     this.ground.material.color.set(L.ground);
     this.matRock.color.set(L.rock);
     this.cliff.material.color.set(L.cliff);
@@ -782,28 +834,40 @@ export class Renderer {
     this.maskTex.needsUpdate = true;
   }
 
+  // altezza del terreno in un punto, e quota su cui sta un'unità
+  groundY(x, z) {
+    return this.terrain ? this.terrain.at(x, z) : 0;
+  }
+  unitY(u) {
+    return u.fly ? FLY : this.groundY(u.x, u.y);
+  }
+
   _crystals() {
+    // il cobalto si vede solo dove si è già esplorato
     const sim = this.sim,
-      P = this.pCrystal;
+      P = this.pCrystal,
+      ex = this.fogEnabled ? sim.teams[this.player].explored : null;
     P.begin();
     for (const f of sim.fields)
       for (const i of f.cells) {
         const amt = sim.crystal[i];
-        if (amt <= 0) continue;
+        if (amt <= 0 || (ex && !ex[i])) continue;
         const fr = amt / this.crystalBase[i],
           cx = (i % N) + 0.5,
-          cz = ((i / N) | 0) + 0.5;
+          cz = ((i / N) | 0) + 0.5,
+          y = this.groundY(cx, cz);
         for (let k = 0; k < 3; k++) {
           const h = ((i * 73 + k * 191) % 97) / 97,
             h2 = ((i * 31 + k * 57) % 89) / 89,
             h3 = ((i * 17 + k * 131) % 83) / 83;
           const s = (0.75 + h * 0.75) * (0.45 + 0.55 * fr) * (k === 0 ? 1.25 : 0.9);
-          _e1.set((h2 - 0.5) * 0.7, h * 6.28, (h3 - 0.5) * 0.7);
+          // colonne quasi dritte, di altezze diverse: si abbassano mentre il giacimento si svuota
+          _e1.set((h2 - 0.5) * 0.16, h * 6.28, (h3 - 0.5) * 0.16);
           _q1.setFromEuler(_e1);
           _m1.compose(
-            _v1.set(cx + (h2 - 0.5) * 0.7, -0.03, cz + (h3 - 0.5) * 0.7),
+            _v1.set(cx + (h2 - 0.5) * 0.7, y - 0.03, cz + (h3 - 0.5) * 0.7),
             _q1,
-            _v2.set(s, s * (0.9 + h3 * 0.7), s),
+            _v2.set(0.95 + h * 0.35, s * (0.55 + h3 * 1.5), 0.95 + h * 0.35),
           );
           P.add(_m1, null);
         }
@@ -913,18 +977,26 @@ export class Renderer {
     sun.target.updateMatrixWorld();
   }
   // punto del terreno sotto un punto dello schermo (coordinate in pixel CSS del gioco)
-  screenToGround(px, py, out) {
+  screenToGround(px, py, out, flat) {
     _v1.set((px / this.w) * 2 - 1, -(py / this.h) * 2 + 1, 0.5).unproject(this.camera);
     const o = this.camera.position;
     _v1.sub(o);
-    const t = -o.y / _v1.y;
     out = out || {};
-    out.x = o.x + _v1.x * t;
-    out.y = o.z + _v1.z * t;
+    let h = 0;
+    for (let k = 0; k < 4; k++) {
+      // sui rilievi si corregge qualche volta con l'altezza del punto trovato
+      const t = (h - o.y) / _v1.y;
+      out.x = o.x + _v1.x * t;
+      out.y = o.z + _v1.z * t;
+      if (flat || !this.terrain || this.terrain.flat) break;
+      const nh = Math.max(0, this.groundY(out.x, out.y));
+      if (Math.abs(nh - h) < 0.02) break;
+      h = nh;
+    }
     return out;
   }
   worldToScreen(x, y, h, out) {
-    _v1.set(x, h || 0, y).project(this.camera);
+    _v1.set(x, (h || 0) + this.groundY(x, y), y).project(this.camera);
     out = out || {};
     out.x = ((_v1.x + 1) / 2) * this.w;
     out.y = ((1 - _v1.y) / 2) * this.h;
@@ -933,17 +1005,17 @@ export class Renderer {
   }
   panBy(dxPx, dyPx) {
     // sposta la visuale di un tratto di schermo
-    const a = this.screenToGround(this.w / 2, this.h / 2),
-      b = this.screenToGround(this.w / 2 + dxPx, this.h / 2 + dyPx);
+    const a = this.screenToGround(this.w / 2, this.h / 2, null, true),
+      b = this.screenToGround(this.w / 2 + dxPx, this.h / 2 + dyPx, null, true);
     this.cam.x += b.x - a.x;
     this.cam.z += b.y - a.y;
   }
   viewCorners() {
     return [
-      this.screenToGround(0, 0),
-      this.screenToGround(this.w, 0),
-      this.screenToGround(this.w, this.h),
-      this.screenToGround(0, this.h),
+      this.screenToGround(0, 0, null, true),
+      this.screenToGround(this.w, 0, null, true),
+      this.screenToGround(this.w, this.h, null, true),
+      this.screenToGround(0, this.h, null, true),
     ];
   }
 
@@ -984,7 +1056,7 @@ export class Renderer {
     for (let i = 0; i < n; i++)
       this.spawn(
         x + (Math.random() - 0.5) * 0.3,
-        0.12,
+        this.groundY(x, z) + 0.12,
         z + (Math.random() - 0.5) * 0.3,
         (Math.random() - 0.5) * 0.6,
         0.35 + Math.random() * 0.3,
@@ -1026,8 +1098,11 @@ export class Renderer {
       );
     }
   }
+  // y: altezza sopra il terreno
   explosion(x, z, size, y = 0.6) {
-    const s = size;
+    const s = size,
+      g = this.groundY(x, z);
+    y += g;
     this.flash(x, y, z, 2.4 * s, C_FLASH, 0.12);
     for (let i = 0; i < Math.round(5 + 4 * s); i++) {
       const a = Math.random() * 6.28,
@@ -1072,11 +1147,12 @@ export class Renderer {
       );
     }
     this.sparks(x, y, z, Math.round(6 + 6 * s), C_SPARK, 5 * s);
-    this.spawn(x, 0.15, z, 0, 0, 0, 0.35, 0.8 * s, 5 * s, C_FLASH, 0.6, 1, 2, 0, 0);
+    this.spawn(x, g + 0.15, z, 0, 0, 0, 0.35, 0.8 * s, 5 * s, C_FLASH, 0.6, 1, 2, 0, 0);
     this.cam.shake = Math.min(0.35, this.cam.shake + 0.07 * s);
   }
   debrisBurst(x, z, n, cols, power = 1, y = 0.6) {
     let k = 0;
+    y += this.groundY(x, z);
     for (const d of this.debris) {
       if (d.on) continue;
       if (k++ >= n) break;
@@ -1133,7 +1209,7 @@ export class Renderer {
         sa = Math.sin(src.aim);
       out.x = src.x + ca * p.muzzle - sa * side * 0.15;
       out.z = src.y + sa * p.muzzle + ca * side * 0.15;
-      out.y = p.pivot[1] + p.my;
+      out.y = this.groundY(src.x, src.y) + p.pivot[1] + p.my;
     } else if (src) {
       const d = GFX.MECH_DIM[src.ch],
         rs = this.units.get(src.id);
@@ -1142,12 +1218,12 @@ export class Renderer {
         sa = Math.sin(src.aim);
       out.x = src.x + ca * d.muzzle - sa * side * d.wz;
       out.z = src.y + sa * d.muzzle + ca * side * d.wz;
-      out.y = d.hipY + 0.1 * d.s + d.wy;
+      out.y = this.unitY(src) + d.hipY + 0.1 * d.s + d.wy;
       if (rs) rs.recoil = 1;
     } else {
       out.x = e.x;
       out.z = e.y;
-      out.y = 1;
+      out.y = this.groundY(e.x, e.y) + 1;
     }
     return out;
   }
@@ -1164,10 +1240,19 @@ export class Renderer {
           const src = sim.byId.get(e.src);
           this._muzzle(src, e, mz);
           const col = hex3(GFX.WEAPON_COLORS[e.wp] || 0xffffff);
-          const th = e.tb ? 0.9 : 0.75,
+          const tgt = sim.byId.get(e.tid),
+            th = (tgt ? this.unitY(tgt) : this.groundY(e.tx, e.ty)) + (e.tb ? 0.9 : 0.75),
             jx = (Math.random() - 0.5) * 0.3,
             jz = (Math.random() - 0.5) * 0.3;
-          if (e.wp === 'laser') {
+          if (e.wp === 'lame') {
+            // fendente: niente raggio, solo scintille e un lampo sul bersaglio
+            const rs = src && this.units.get(src.id);
+            if (rs) rs.swing = 1;
+            const hx = e.tx + (e.x - e.tx) * 0.25,
+              hz = e.ty + (e.y - e.ty) * 0.25;
+            this.flash(hx, th, hz, 1.5, col, 0.12);
+            this.sparks(hx, th, hz, 7, C_SPARK, 4);
+          } else if (e.wp === 'laser') {
             this.beam(mz.x, mz.y, mz.z, e.tx, th, e.ty, col, 0.38, 0.28, false);
             this.flash(mz.x, mz.y, mz.z, 1.1, col, 0.16);
             this.flash(e.tx, th, e.ty, 1.3, col, 0.2);
@@ -1209,10 +1294,12 @@ export class Renderer {
         }
         case 'impact': {
           if (!this.seen(e.x, e.y)) break;
-          const y = e.tb ? 0.9 : 0.6;
-          if (e.wp === 'missili') {
+          const tgt = sim.byId.get(e.tid);
+          let y = (tgt && tgt.fly ? FLY - this.groundY(e.x, e.y) : 0) + (e.tb ? 0.9 : 0.6);
+          if (ROCKETS.has(e.wp)) {
             this.explosion(e.x, e.y, 0.55, y);
           } else {
+            y += this.groundY(e.x, e.y);
             this.flash(e.x, y, e.y, 1.2, C_FLASH, 0.1);
             this.sparks(e.x, y, e.y, 5, C_SPARK, 3.5);
             this.spawn(e.x, y, e.y, 0, 0.8, 0, 0.6, 0.4, 1.1, C_SMOKE, 0.5, 0, 0, 0, 1);
@@ -1241,9 +1328,10 @@ export class Renderer {
             if (this.onSound) this.onSound('boomBig', e.x, e.y);
           } else {
             const s = e.kind === 'harv' ? 1 : GFX.MECH_DIM[e.ch].s;
-            this.explosion(e.x, e.y, 0.85 * s, 0.7);
-            this.debrisBurst(e.x, e.y, Math.round(7 * s), [C_WHITE, C_DARK, tc, C_GREY], 1.0, 0.7);
-            this.scorch.push({ x: e.x, y: e.y, s: 1.6 * s, t: 0 });
+            const up = (e.ch === 'volante' ? FLY - this.groundY(e.x, e.y) : 0) + 0.7;
+            this.explosion(e.x, e.y, 0.85 * s, up);
+            this.debrisBurst(e.x, e.y, Math.round(7 * s), [C_WHITE, C_DARK, tc, C_GREY], 1.0, up);
+            if (e.ch !== 'volante') this.scorch.push({ x: e.x, y: e.y, s: 1.6 * s, t: 0 });
             if (this.onSound) this.onSound('boom', e.x, e.y);
           }
           if (this.scorch.length > 40) this.scorch.shift();
@@ -1304,6 +1392,7 @@ export class Renderer {
     this.dN = 0;
     this.hN = 0;
     const t = this.time;
+    this.shared.uT.value = t;
 
     // ---- unità
     this.pThigh.begin();
@@ -1345,7 +1434,8 @@ export class Renderer {
       while (dd > Math.PI) dd -= 6.2832;
       while (dd < -Math.PI) dd += 6.2832;
       rs.aim += dd * Math.min(1, dt * 16);
-      const col = TEAM_LIN[u.team];
+      const col = TEAM_LIN[u.team],
+        gy = this.groundY(x, z);
       if (u.kind === 'mech') {
         const d = GFX.MECH_DIM[u.ch];
         const target = u.moving ? 1 : 0;
@@ -1353,7 +1443,7 @@ export class Renderer {
         if (adt > 0) {
           const before = rs.phase;
           rs.phase = (rs.phase + (moved > 0 ? moved : 0) / (0.92 * d.s)) % 1;
-          if (vis && rs.mv > 0.5 && ((before < 0.5 && rs.phase >= 0.5) || rs.phase < before)) {
+          if (!u.fly && vis && rs.mv > 0.5 && ((before < 0.5 && rs.phase >= 0.5) || rs.phase < before)) {
             // un piede tocca terra
             const sd = rs.phase < 0.5 ? 1 : -1;
             if (this.quality < 2 || Math.random() < 0.5)
@@ -1365,33 +1455,52 @@ export class Renderer {
               );
           }
           rs.recoil = Math.max(0, rs.recoil - adt * 7);
+          rs.swing = Math.max(0, (rs.swing || 0) - adt * 4);
         }
         if (!vis) continue;
         const bob = Math.sin(t * 2.2 + u.id) * 0.012 * (1 - rs.mv);
-        mechMatrices(MECH_M, x, z, rs.dir, rs.aim, u.ch, rs.phase, rs.mv, rs.recoil, bob);
+        const y0 = u.fly ? FLY : gy;
+        // il fendente ruota il busto e lo butta in avanti
+        const sw = Math.sin((rs.swing || 0) * Math.PI);
+        mechMatrices(
+          MECH_M,
+          x,
+          z,
+          rs.dir,
+          rs.aim + sw * 0.9 * rs.side,
+          u.ch,
+          rs.phase,
+          rs.mv,
+          rs.recoil - sw * 2.2,
+          bob,
+          y0,
+        );
+        if (u.wp === 'lame' && rs.swing > 0.95) rs.side = -rs.side;
         this.pHip[u.ch].add(MECH_M[0], col);
-        this.pThigh.add(MECH_M[1], col);
-        this.pShin.add(MECH_M[2], col);
-        this.pFoot.add(MECH_M[3], col);
-        this.pThigh.add(MECH_M[4], col);
-        this.pShin.add(MECH_M[5], col);
-        this.pFoot.add(MECH_M[6], col);
+        if (!u.fly) {
+          this.pThigh.add(MECH_M[1], col);
+          this.pShin.add(MECH_M[2], col);
+          this.pFoot.add(MECH_M[3], col);
+          this.pThigh.add(MECH_M[4], col);
+          this.pShin.add(MECH_M[5], col);
+          this.pFoot.add(MECH_M[6], col);
+        }
         this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
         if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, C_SEL, 0.95, 0);
         if (u.hp < u.maxHp || this.selection.has(u.id))
-          this._bar(x, d.h + 0.35, z, u.hp / u.maxHp, 30 * d.s, 0);
+          this._bar(x, d.h + 0.35 + y0 - gy, z, u.hp / u.maxHp, 30 * d.s, 0);
       } else {
         if (adt > 0 && u.moving && vis && Math.random() < adt * 5)
           this.dust(x - Math.cos(rs.dir) * 0.5, z - Math.sin(rs.dir) * 0.5, 1, 0.45);
         if (adt > 0 && u.hs === 'load' && vis && Math.random() < adt * 9) {
           const fx = x + Math.cos(rs.dir) * 0.95,
             fz = z + Math.sin(rs.dir) * 0.95;
-          this.sparks(fx, 0.3, fz, 1, C_GREEN, 2);
+          this.sparks(fx, gy + 0.3, fz, 1, C_COBALT, 2);
           if (Math.random() < 0.4) this.dust(fx, fz, 1, 0.4);
         }
         if (!vis) continue;
         const shake = u.hs === 'load' ? Math.sin(t * 40) * 0.012 : 0;
-        mBase(_m1, x, shake, z, -rs.dir);
+        mBase(_m1, x, gy + shake, z, -rs.dir);
         this.pHarv.add(_m1, col);
         if (u.cargo > 0 || u.hs === 'load') {
           const f =
@@ -1434,7 +1543,8 @@ export class Renderer {
       }
       const pr = b.done ? 1 : b.progress,
         ease = 1 - (1 - pr) * (1 - pr);
-      const yOff = -(1 - ease) * (M.height + 0.1);
+      const gy = this.groundY(b.x, b.y),
+        yOff = gy - (1 - ease) * (M.height + 0.1);
       const ry = b.face < 0 ? Math.PI : 0,
         cs = Math.cos(ry),
         sn = Math.sin(ry);
@@ -1469,19 +1579,20 @@ export class Renderer {
           const ex = b.x + (Math.random() - 0.5) * b.size * 0.8,
             ez = b.y + (Math.random() - 0.5) * b.size * 0.8;
           if (Math.random() < 0.5)
-            this.sparks(ex, Math.max(0.2, M.height * ease * Math.random()), ez, 2, C_SPARK, 2.5);
+            this.sparks(ex, gy + Math.max(0.2, M.height * ease * Math.random()), ez, 2, C_SPARK, 2.5);
           else this.dust(ex, ez, 1, 0.7);
         }
       } else {
         if (b.hp < b.maxHp || this.selection.has(b.id))
           this._bar(b.x, M.height + 0.7, b.y, b.hp / b.maxHp, 16 * b.size, 0);
-        if (b.up) {
-          // potenziamento in corso
-          this._bar(b.x, M.height + 1.05, b.y, b.up.t / b.up.time, 16 * b.size, 2);
+        const job = b.up || b.res;
+        if (job) {
+          // potenziamento o ricerca in corso
+          this._bar(b.x, M.height + 1.05, b.y, job.t / job.time, 16 * b.size, 2);
           if (live && adt > 0 && Math.random() < adt * 8)
             this.sparks(
               b.x + (Math.random() - 0.5) * 0.9,
-              M.height * (0.4 + Math.random() * 0.6),
+              gy + M.height * (0.4 + Math.random() * 0.6),
               b.y + (Math.random() - 0.5) * 0.9,
               2,
               C_SPARK,
@@ -1491,7 +1602,7 @@ export class Renderer {
         if (b.type === 'fabbrica' && b.team === me && (b.own || !commonFlag)) {
           // bandiera del punto di raccolta: quella comune si disegna una volta sola
           if (!b.own) commonFlag = true;
-          mBase(_m2, b.rx, 0, b.ry, 0.6 + Math.sin(t * 1.7 + b.id) * 0.12);
+          mBase(_m2, b.rx, this.groundY(b.rx, b.ry), b.ry, 0.6 + Math.sin(t * 1.7 + b.id) * 0.12);
           this.pFlag.add(_m2, col);
         }
         if (live && adt > 0) {
@@ -1502,20 +1613,20 @@ export class Renderer {
             fxs.smoke = 0.22;
             const sx = b.x + M.smoke[0] * cs + M.smoke[2] * sn,
               sz = b.y - M.smoke[0] * sn + M.smoke[2] * cs;
-            this.spawn(sx, M.smoke[1], sz, 0.25, 0.9, 0.1, 1.8, 0.3, 1.1, C_SMOKE_L, 0.4, 0, 0, 0, 0.3);
+            this.spawn(sx, gy + M.smoke[1], sz, 0.25, 0.9, 0.1, 1.8, 0.3, 1.1, C_SMOKE_L, 0.4, 0, 0, 0, 0.3);
           }
           const hf = b.hp / b.maxHp;
           if (hf < 0.5 && Math.random() < adt * (hf < 0.25 ? 9 : 4)) {
             const ex = b.x + Math.sin(b.id * 3.1) * b.size * 0.25,
               ez = b.y + Math.cos(b.id * 1.7) * b.size * 0.25;
-            this.spawn(ex, M.height * 0.7, ez, 0.2, 1.2, 0.1, 1.4, 0.4, 1.4, C_SMOKE, 0.6, 0, 0, 0, 0.4);
+            this.spawn(ex, gy + M.height * 0.7, ez, 0.2, 1.2, 0.1, 1.4, 0.4, 1.4, C_SMOKE, 0.6, 0, 0, 0, 0.4);
             if (hf < 0.25)
-              this.spawn(ex, M.height * 0.7, ez, 0, 0.9, 0, 0.35, 0.5, 0.2, C_FIRE, 0.9, 1, 0, 0, 0);
+              this.spawn(ex, gy + M.height * 0.7, ez, 0, 0.9, 0, 0.35, 0.5, 0.2, C_FIRE, 0.9, 1, 0, 0, 0);
           }
           if (b.repair && Math.random() < adt * 8)
             this.sparks(
               b.x + (Math.random() - 0.5) * b.size * 0.7,
-              M.height * 0.6,
+              gy + M.height * 0.6,
               b.y + (Math.random() - 0.5) * b.size * 0.7,
               2,
               C_SPARK,
@@ -1526,7 +1637,7 @@ export class Renderer {
       if (this.selection.has(b.id)) {
         this._decal(b.x, b.y, b.size * 1.12, 0, C_SEL, 0.9, 5);
         const gun = gunOf(b);
-        if (gun) this._decal(b.x, b.y, gun.range * 2 + 0.5, t * 0.05, C_SEL, 0.85, 4);
+        if (gun) this._decal(b.x, b.y, (gun.range + (sim.high(b.x, b.y) ? HIGH_RANGE : 0)) * 2 + 0.5, t * 0.05, C_SEL, 0.85, 4);
         if (b.type === 'fabbrica') {
           this._decal(b.rx, b.ry, 1.5 + Math.sin(t * 4) * 0.15, t, C_MOVE, 0.95, 2);
         }
@@ -1553,17 +1664,22 @@ export class Renderer {
       if (!this.seen(x, z)) continue;
       const rem = Math.hypot(p.tx - x, p.ty - z),
         pr = Math.max(0, Math.min(1, 1 - rem / Math.max(0.5, p.dist0)));
-      const arc = p.wp === 'missili' ? 1.0 + p.dist0 * 0.16 : 0.12;
-      const y = 0.95 + Math.sin(pr * Math.PI) * arc,
+      const rocket = ROCKETS.has(p.wp),
+        from = sim.byId.get(p.src),
+        to = sim.byId.get(p.tid),
+        y0 = (from ? this.unitY(from) : this.groundY(x, z)) + (rocket && from && from.isB ? 1.1 : 0),
+        y1 = to ? this.unitY(to) : this.groundY(p.tx, p.ty);
+      const arc = rocket ? 1.0 + p.dist0 * 0.16 : 0.12;
+      const y = y0 + (y1 - y0) * pr + 0.95 + Math.sin(pr * Math.PI) * arc,
         yaw = Math.atan2(p.ty - z, p.tx - x),
         pitch = Math.cos(pr * Math.PI) * arc * 0.5;
       _e1.set(0, -yaw, Math.atan(pitch), 'YZX');
       _q1.setFromEuler(_e1);
-      const sc = p.wp === 'missili' ? 1.5 : 1.1;
+      const sc = rocket ? (from && from.isB ? 2 : 1.5) : 1.1;
       _m1.compose(_v1.set(x, y, z), _q1, _v2.set(sc, sc, sc));
       this.pProj.add(_m1, null);
       if (adt > 0) {
-        if (p.wp === 'missili') {
+        if (rocket) {
           this.spawn(
             x,
             y,
@@ -1605,13 +1721,13 @@ export class Renderer {
 
     // ---- segni sul terreno: aloni dei cristalli, bruciature, ordini, cantiere fantasma
     for (const f of sim.fields)
-      if (f.total > 0)
+      if (f.total > 0 && (!this.fogEnabled || sim.explored(me, f.x, f.y)))
         this._decal(
           f.x,
           f.y,
           9 + 2 * Math.sin(t * 1.3 + f.id),
           0,
-          C_GREEN,
+          C_COBALT,
           0.16 + 0.05 * Math.sin(t * 1.3 + f.id),
           1,
         );
@@ -1653,10 +1769,10 @@ export class Renderer {
         col = g.ok ? C_OK : C_BAD;
       this._decal(g.x + s / 2, g.y + s / 2, s * 1.05, 0, col, 0.95, 5);
       const gun = BUILDINGS[g.type].gun;
-      if (gun) this._decal(g.x + s / 2, g.y + s / 2, gun.range * 2 + 0.5, 0, col, 0.95, 4);
+      if (gun) this._decal(g.x + s / 2, g.y + s / 2, (gun.range + (sim.high(g.x + s / 2, g.y + s / 2) ? HIGH_RANGE : 0)) * 2 + 0.5, 0, col, 0.95, 4);
       // l'edificio in trasparenza luminosa: lo stesso modello, colorato di verde o rosso
       const P = this.pB[g.type];
-      mBase(_m1, g.x + s / 2, 0, g.y + s / 2, 0);
+      mBase(_m1, g.x + s / 2, this.groundY(g.x + s / 2, g.y + s / 2), g.y + s / 2, 0);
       // un'istanza in più in coda a quelle vere, colorata di verde o di rosso
       P.body.mesh.count = P.body.n + 1;
       P.body.mesh.visible = true;
@@ -1732,7 +1848,18 @@ export class Renderer {
     c[i * 4 + 1] = col[1];
     c[i * 4 + 2] = col[2];
     c[i * 4 + 3] = a;
-    this.dCell.array[i] = cell;
+    const h = this.dCell.array;
+    h[i * 4] = cell;
+    h[i * 4 + 1] = h[i * 4 + 2] = h[i * 4 + 3] = 0;
+    if (this.terrain && !this.terrain.flat) {
+      // i segni piccoli seguono la pendenza, quelli grandi restano piani
+      h[i * 4 + 1] = Math.max(this.groundY(x, z), size > 4 ? 0.02 : -1);
+      if (size <= 4) {
+        const q = 0.6;
+        h[i * 4 + 2] = (this.groundY(x + q, z) - this.groundY(x - q, z)) / (2 * q);
+        h[i * 4 + 3] = (this.groundY(x, z + q) - this.groundY(x, z - q)) / (2 * q);
+      }
+    }
   }
   _bar(x, y, z, frac, wPx, kind) {
     if (this.hN >= this.HC) return;
@@ -1740,7 +1867,7 @@ export class Renderer {
       p = this.hPos.array,
       b = this.hBar.array;
     p[i * 3] = x;
-    p[i * 3 + 1] = y;
+    p[i * 3 + 1] = y + this.groundY(x, z);
     p[i * 3 + 2] = z;
     b[i * 3] = Math.max(0, Math.min(1, frac));
     b[i * 3 + 1] = wPx;
@@ -1768,8 +1895,9 @@ export class Renderer {
       P[o] += P[o + 3] * dt;
       P[o + 1] += P[o + 4] * dt;
       P[o + 2] += P[o + 5] * dt;
-      if (P[o + 1] < 0.03 && P[o + 18] > 0) {
-        P[o + 1] = 0.03;
+      const fl = P[o + 18] > 0 ? this.groundY(P[o], P[o + 2]) + 0.03 : -9;
+      if (P[o + 1] < fl) {
+        P[o + 1] = fl;
         P[o + 4] *= -0.3;
       }
       P[o + 16] += P[o + 17] * dt;
@@ -1858,8 +1986,9 @@ export class Renderer {
       d.z += d.vz * dt;
       d.rx += d.wx * dt;
       d.ry += d.wy * dt;
-      if (d.y < d.s * 0.5) {
-        d.y = d.s * 0.5;
+      const fl = this.groundY(d.x, d.z) + d.s * 0.5;
+      if (d.y < fl) {
+        d.y = fl;
         d.vy *= -0.35;
         d.vx *= 0.6;
         d.vz *= 0.6;
@@ -1895,7 +2024,9 @@ const C_DUST = hex3(0xe6c79a),
   C_SMOKE_L = hex3(0xd8d2c8),
   C_SPARK = hex3(0xffe08a),
   C_MUZZLE = hex3(0xfff0a0);
+const ROCKETS = new Set(['missili', 'lanciamissili']);
 const C_GREEN = hex3(0x66ff7a),
+  C_COBALT = hex3(0x3f7dff),
   C_SEL = hex3(0xf2fffb),
   C_MOVE = hex3(0x8dffb0),
   C_RED = hex3(0xff4433),
@@ -1910,5 +2041,5 @@ const GHOST_OK = [0.2, 1.6, 0.5],
   GHOST_BAD = [2.0, 0.2, 0.15];
 // modello di un edificio: la torretta cambia aspetto a ogni livello
 function mkey(b) {
-  return b.type === 'torretta' && b.lvl > 1 ? 'torretta' + b.lvl : b.type;
+  return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }

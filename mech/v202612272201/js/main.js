@@ -2,6 +2,8 @@
 import { Sim, TICK, BUILDINGS } from './sim.js';
 import { AI } from './ai.js';
 import { LEVELS } from './levels.js';
+import { tribeOf } from './tribes.js';
+import { setTeamColor } from './render.js';
 import { STEPS } from './guide.js';
 import * as registro from './registro.js';
 import * as store from './save.js';
@@ -141,6 +143,27 @@ function updatePopups(dt) {
 
 // ---------------------------------------------------------------- partita
 const playing = () => G.started && !G.over;
+// tribù avversarie di un livello: di solito una, più d'una nei livelli finali
+const foesOf = (L) => L.tribes || [L.tribe];
+// Presentazione dell'avversario, prima di cominciare: poche righe, la partita aspetta.
+function showBrief(L) {
+  const T = foesOf(L).map(tribeOf);
+  $('briefTop').textContent = 'Livello ' + (LEVELS.indexOf(L) + 1) + ' · ' + L.name;
+  $('briefFoes').innerHTML = T.map(
+    (t) =>
+      '<h2 style="color:' + TEAM_HEX(t.color) + '">' + t.name + '</h2><b>' + t.tag + '</b><p>' + t.text + '</p>',
+  ).join('');
+  $('briefMap').textContent = (L.rule ? L.rule + ' ' : '') + L.text;
+  show('brief', true);
+  G.menuOpen = true;
+  G.paused = true;
+}
+const TEAM_HEX = (h) => '#' + h.toString(16).padStart(6, '0');
+$('briefGo').addEventListener('click', () => {
+  snd.play('click');
+  show('brief', false);
+  setPaused(false);
+});
 const myCentre = () => G.sim.buildings.find((b) => b.team === ME && b.type === 'centro');
 
 // Comincia un livello da capo, oppure riprende una partita salvata (saved = {sim, extra}).
@@ -162,8 +185,15 @@ function startMatch(level, saved) {
   } else {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
-    sim = G.sim = new Sim({ seed, map: L.map });
-    sim.ais[1] = new AI(sim, 1, L.skill, seed + 3, { hold: guided, tiny: !!L.tutorial });
+    sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
+    foesOf(L).forEach((tribe, i) => {
+      sim.ais[i + 1] = new AI(sim, i + 1, L.skill, seed + 3 + i * 17, {
+        tribe,
+        hold: guided,
+        tiny: !!L.tutorial,
+        profile: tribeOf(tribe).adapt ? store.loadStyle() : null,
+      });
+    });
     if (params.has('auto')) sim.ais[0] = new AI(sim, 0, +params.get('auto') || 0.5, seed + 5); // prove: gioca da solo
     G.designs = defaultDesigns();
     G.cur = { ch: 'medio', wp: 'laser' };
@@ -172,6 +202,7 @@ function startMatch(level, saved) {
     G.releaseAt = -1;
     G.speed = 1;
   }
+  foesOf(L).forEach((tribe, i) => setTeamColor(i + 1, tribeOf(tribe).color));
   G.gid = registro.begin(sim, G.level, G.gid, !!saved);
   recT = 0;
   R.fogEnabled = !params.has('nofog');
@@ -191,7 +222,7 @@ function startMatch(level, saved) {
   R.cam.x = cam ? cam.x : c.x + 5;
   R.cam.z = cam ? cam.z : c.y + 3;
   R.cam.dist = cam ? cam.dist : 27;
-  for (const id of ['start', 'levels', 'end', 'pause']) show(id, false);
+  for (const id of ['start', 'levels', 'end', 'pause', 'brief']) show(id, false);
   show('hud', true);
   closeDesign();
   cancelPlacing();
@@ -206,9 +237,12 @@ function startMatch(level, saved) {
   updateHud();
   minimap.draw();
   if (!saved) saveNow();
+  const auto = params.has('manual') || params.has('auto');
+  if (!saved && !L.tutorial && (!auto || params.has('brief'))) showBrief(L);
 }
 
 function endMatch() {
+  if (!params.has('auto')) store.learnStyle(G.sim, ME);
   registro.flush('fine', { esito: G.sim.winner === ME ? 'vittoria' : G.sim.winner < 0 ? 'pareggio' : 'sconfitta' });
   G.gid = '';
   const sim = G.sim,
@@ -219,7 +253,7 @@ function endMatch() {
   title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
   title.className = win ? 'win' : 'lose';
   let why = win ? 'Centro di comando nemico distrutto' : 'Il tuo centro di comando è stato distrutto';
-  if (sim.stalemate) why = 'Cristalli esauriti: conta chi ha conservato più edifici';
+  if (sim.stalemate) why = 'Cobalto esaurito: conta chi ha conservato più edifici';
   $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
   // progressi: vincere sblocca il livello successivo
   const next = G.level + 1 < LEVELS.length ? G.level + 1 : -1;
@@ -242,7 +276,7 @@ function endMatch() {
     ['Mech persi', S.lost],
     ['Mech nemici distrutti', S.kills],
     ['Edifici nemici distrutti', S.bKills],
-    ['Cristalli raccolti', S.harvested],
+    ['Cobalto raccolto', S.harvested],
   ];
   $('stats').innerHTML = rows.map((r) => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
   show('nextBtn', win && next > 0);
@@ -312,6 +346,8 @@ function gameEvents(events) {
       G.sel.clear();
       show('pause', false);
       show('pausebanner', false);
+    } else if (e.t === 'out') {
+      note(tribeOf(foesOf(LEVELS[G.level])[e.team - 1]).name + ': eliminati!', { good: true, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
     } else if (e.team !== ME) continue;
@@ -319,7 +355,7 @@ function gameEvents(events) {
       const go = { x: e.x, y: e.y };
       ping(e.x, e.y, '#7df0a8');
       if (e.type === 'laboratorio') {
-        note('Laboratorio pronto. Sbloccati: telaio pesante, missili, torretta di livello 3', {
+        note('Laboratorio pronto. Sbloccati: telaio pesante, missili, torre missilistica e ricerca del volo', {
           good: true,
           go,
           ms: 9000,
@@ -329,7 +365,9 @@ function gameEvents(events) {
       const name = e.kind === 'harv' ? 'Raccoglitore' : designName(e.ch, e.wp);
       note(name + ' pronto', { good: true, go: { x: e.x, y: e.y }, key: 'unit', ms: 3500 });
     } else if (e.t === 'upgraded') {
-      note('Torretta potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
+      note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
+    } else if (e.t === 'researched') {
+      note('Volo ricercato: nell’officina c’è il telaio volante', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });
     } else if (e.t === 'die' && e.b && e.type !== 'centro') {
       note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
     }
@@ -679,13 +717,26 @@ for (const [id, v] of [
     showDataChoice();
   });
 }
-let armLevel = -1;
+let armLevel = -1,
+  lvlPage = 0;
+const PER_PAGE = 3;
+// si apre sulla pagina dell'ultimo livello sbloccato
 function showLevels() {
-  armLevel = -1;
   progress = store.loadProgress();
-  const saved = store.hasMatch();
+  lvlPage = Math.floor((Math.min(progress.unlocked, LEVELS.length) - 1) / PER_PAGE);
+  renderLevels();
+  show('start', false);
+  show('levels', true);
+}
+function renderLevels() {
+  armLevel = -1;
+  const saved = store.hasMatch(),
+    pages = Math.ceil(LEVELS.length / PER_PAGE),
+    from = lvlPage * PER_PAGE,
+    shown = LEVELS.slice(from, from + PER_PAGE);
   const list = $('lvlList');
-  list.innerHTML = LEVELS.map((L, i) => {
+  list.innerHTML = shown.map((L, k) => {
+    const i = from + k;
     const open = i < progress.unlocked,
       won = (progress.won || 0) > i || progress.unlocked > i + 1;
     return (
@@ -701,20 +752,35 @@ function showLevels() {
       L.name +
       '</b><p>' +
       L.text +
-      '</p>' +
+      '</p><div class="foe">' +
+      foesOf(L)
+        .map((t) => '<i style="background:' + TEAM_HEX(tribeOf(t).color) + '"></i>' + tribeOf(t).name)
+        .join(' ') +
+      '</div>' +
       (open
         ? '<div class="btn' + (won ? '' : ' green') + '">' + (won ? 'Rigioca' : 'Gioca') + '</div>'
         : '<div class="btn off">' + icon('lock') + 'Vinci il livello ' + i + '</div>') +
       '</div>'
     );
   }).join('');
-  [...list.children].forEach((el, i) => drawMapThumb(el.querySelector('canvas'), LEVELS[i].map));
+  [...list.children].forEach((el, i) => drawMapThumb(el.querySelector('canvas'), shown[i].map));
+  $('lvlPrev').classList.toggle('off', lvlPage === 0);
+  $('lvlNext').classList.toggle('off', lvlPage === pages - 1);
   $('lvlNote').textContent = saved
     ? "C'è una partita salvata: cominciandone un'altra si perde."
-    : 'Altri livelli in arrivo';
-  show('start', false);
-  show('levels', true);
+    : 'Livelli ' + (from + 1) + '-' + (from + shown.length) + ' di ' + LEVELS.length;
 }
+for (const [id, d] of [
+  ['lvlPrev', -1],
+  ['lvlNext', 1],
+])
+  $(id).addEventListener('click', () => {
+    const p = lvlPage + d;
+    if (p < 0 || p * PER_PAGE >= LEVELS.length) return;
+    snd.play('click');
+    lvlPage = p;
+    renderLevels();
+  });
 $('lvlList').addEventListener('click', (e) => {
   const el = e.target.closest('.lvl');
   if (!el || !e.target.closest('.btn')) return;

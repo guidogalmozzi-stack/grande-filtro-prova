@@ -41,7 +41,7 @@ export function pick(x, y, mouse) {
   for (const u of sim.units) {
     const foe = u.team !== ME;
     if (foe && !R.seen(u.x, u.y)) continue;
-    R.worldToScreen(u.x, u.y, 0.6, _sp);
+    R.worldToScreen(u.x, u.y, 0.6 + R.unitY(u) - R.groundY(u.x, u.y), _sp);
     const d = Math.hypot(_sp.x - x, _sp.y - y);
     const lim = foe && armed ? reach * 1.3 : reach;
     const score = d * (foe && armed ? 0.7 : 1);
@@ -64,7 +64,7 @@ export function pick(x, y, mouse) {
         return { building: b };
     }
   }
-  if (best) return { unit: best };
+  if (best) return { unit: best, d: bestD };
   // edifici: l'impronta a terra oppure il corpo visto in prospettiva
   let hitB = null,
     hd = 1e9;
@@ -88,7 +88,7 @@ export function pick(x, y, mouse) {
         for (let dx = -r; dx <= r; dx++) {
           const nx = cx + dx,
             ny = cy + dy;
-          if (sim.inMap(nx, ny) && sim.crystal[ny * N + nx] > 0)
+          if (sim.inMap(nx, ny) && sim.crystal[ny * N + nx] > 0 && sim.explored(ME, nx, ny))
             return { crystal: { x: nx + 0.5, y: ny + 0.5 }, ground: g };
         }
       }
@@ -183,7 +183,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
         note(
           u.kind === 'mech'
             ? CHASSIS[u.ch].name + ' · ' + WEAPONS[u.wp].name
-            : 'Raccoglitore: tocca i cristalli dove mandarlo',
+            : 'Raccoglitore: tocca il cobalto dove mandarlo',
           { key: 'sel' },
         );
     }
@@ -209,7 +209,15 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
         : null;
   if (foe) {
     if (mechIds.length) {
-      sim.cmd(ME, { c: 'attack', ids: mechIds, tid: foe.id });
+      // dito sul terreno accanto a un mech nemico: lo attaccano, ma poi vanno comunque nel punto toccato
+      const g = R.screenToGround(x, y),
+        near = !!hit.unit && hit.d > 20;
+      sim.cmd(ME, {
+        c: 'attack',
+        ids: mechIds,
+        tid: foe.id,
+        ...(near ? { near, x: g.x, y: g.y } : null),
+      });
       R.marker(foe.x, foe.y, 'attack');
       snd.play('order');
       G.stats.orders++;
