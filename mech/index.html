@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612271926/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612272102/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612271926/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612272102/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612271926/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612272102/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612271926/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612272102/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612271926/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612272102/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -122,6 +122,9 @@
   #selinfo .close { position: absolute; right: 5px; top: 5px; width: 34px; height: 34px; min-width: 0; padding: 0;
     border-radius: 9px; }
   #selinfo .close svg.i { width: 18px; height: 18px; }
+  #selinfo .seg { gap: 0; }
+  #selinfo .seg .btn { height: 36px; border-radius: 10px 0 0 10px; }
+  #selinfo .seg .btn + .btn { border-radius: 0 10px 10px 0; }
   #selinfo .btn.col { flex: 0 0 48px; flex-direction: column; gap: 1px; padding: 0; font-size: 12.5px; }
   #selinfo .btn.col svg.i { width: 17px; height: 17px; }
   #selinfo .btn .gem { margin: 0 3px 0 5px; }
@@ -260,6 +263,10 @@
   #pause .menu { width: 330px; gap: 7px; }
   #pause .menu .btn { height: 44px; font-size: 19px; }
   #pause .two { display: flex; gap: 7px; }
+  #dataAsk p { font: 400 14px/1.45 var(--text); margin: 14px auto; max-width: 420px; }
+  #dataBtn { font: 500 13px/1 var(--text); color: var(--dim); text-decoration: underline; padding: 12px; cursor: pointer; }
+  #start .two { display: flex; gap: 8px; }
+  #start .two .btn { flex: 1; }
   #pause .two .btn { flex: 1; padding: 0 6px; }
   .toggle::after { content: "No"; margin-left: 4px; font: 600 14px/22px var(--title); min-width: 30px; height: 22px;
     border-radius: 11px; background: rgba(0, 0, 0, 0.4); color: var(--dim); text-align: center; }
@@ -363,6 +370,7 @@
     #dpanel.cmp #dprev { display: none; }
   }
 </style>
+<script>window.PM_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Progetto Mech">
 <meta name="robots" content="noindex">
@@ -467,11 +475,16 @@
     <div class="card panel">
       <h1>Progetto <span>Mech</span></h1>
       <div class="tag">Strategia in tempo reale</div>
-      <div class="menu">
+      <div id="dataAsk" class="hidden">
+        <p>Vuoi registrare le partite? Ordini, tocchi e risultati, in forma anonima, servono a trovare gli errori e a migliorare il gioco. Puoi cambiare idea quando vuoi da questo menu.</p>
+        <div class="menu"><div class="two"><div class="btn" id="dataNo">No</div><div class="btn green" id="dataYes">Sì, registra</div></div></div>
+      </div>
+      <div class="menu" id="startMenu">
         <div class="btn green hidden" id="continueBtn"><span>Continua</span><small id="continueSub"></small></div>
         <div class="btn" id="playBtn"><svg class="i"><use href="#i-play"/></svg><span id="playTxt">Gioca</span></div>
       </div>
       <div class="how">Raccogli i cristalli, costruisci la base, progetta i tuoi mech e distruggi il centro di comando nemico. La partita si salva da sola.</div>
+      <div id="dataBtn" class="hidden"></div>
     </div>
   </div>
 
@@ -501,10 +514,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612271926/js/main.js"></script>
+<script type="module" src="v202612272102/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612271926";
+  const mine = "202612272102";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;
