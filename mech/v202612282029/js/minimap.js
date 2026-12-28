@@ -211,7 +211,8 @@ export function drawMapThumb(canvas, mapId) {
   const octx = off.getContext('2d');
   // la miniatura mostra il terreno, non dove sta il cobalto
   terrain(octx, { ...m, crystal: [] }, MAPS[mapId].look, null, null);
-  m.bases.forEach((b, t) => {
+  // dove le basi cambiano a ogni partita non si anticipa niente
+  if (!MAPS[mapId].gen) m.bases.forEach((b, t) => {
     const [x, y] = pos(b.gx + 2, b.gy + 2);
     square(octx, x, y, 11, TEAM_CSS[t]);
   });

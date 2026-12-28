@@ -151,9 +151,18 @@ function showBrief(L) {
   $('briefTop').textContent = 'Livello ' + (LEVELS.indexOf(L) + 1) + ' · ' + L.name;
   $('briefFoes').innerHTML = T.map(
     (t) =>
-      '<h2 style="color:' + TEAM_HEX(t.color) + '">' + t.name + '</h2><b>' + t.tag + '</b><p>' + t.text + '</p>',
+      '<div><h2 style="color:' +
+      TEAM_HEX(t.color) +
+      '">' +
+      t.name +
+      '</h2><b>' +
+      t.tag +
+      '</b><p>' +
+      t.text +
+      '</p></div>',
   ).join('');
   $('briefMap').textContent = (L.rule ? L.rule + ' ' : '') + L.text;
+  $('briefFoes').parentNode.classList.toggle('two', T.length > 1);
   show('brief', true);
   G.menuOpen = true;
   G.paused = true;
@@ -164,7 +173,10 @@ $('briefGo').addEventListener('click', () => {
   show('brief', false);
   setPaused(false);
 });
-const myCentre = () => G.sim.buildings.find((b) => b.team === ME && b.type === 'centro');
+const myCentre = () => {
+  const own = G.sim.buildings.filter((b) => b.team === ME);
+  return own.find((b) => b.type === 'centro') || own[0];
+};
 
 // Comincia un livello da capo, oppure riprende una partita salvata (saved = {sim, extra}).
 function startMatch(level, saved) {
@@ -252,7 +264,7 @@ function endMatch() {
   const title = $('endTitle');
   title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
   title.className = win ? 'win' : 'lose';
-  let why = win ? 'Centro di comando nemico distrutto' : 'Il tuo centro di comando è stato distrutto';
+  let why = win ? 'Tutti gli edifici nemici distrutti' : 'Tutti i tuoi edifici sono stati distrutti';
   if (sim.stalemate) why = 'Cobalto esaurito: conta chi ha conservato più edifici';
   $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
   // progressi: vincere sblocca il livello successivo
@@ -269,7 +281,8 @@ function endMatch() {
     store.saveProgress(progress);
   }
   $('unlock').textContent = fresh ? 'Sbloccato il livello ' + (next + 1) + ': ' + LEVELS[next].name : '';
-  show('unlock', fresh);
+  if (win && next < 0) $('unlock').textContent = 'Hai vinto tutti i ' + LEVELS.length + ' livelli!';
+  show('unlock', fresh || (win && next < 0));
   const rows = [
     ['Durata', fmtTime(sim.time)],
     ['Mech costruiti', S.built],
@@ -350,6 +363,14 @@ function gameEvents(events) {
       note(tribeOf(foesOf(LEVELS[G.level])[e.team - 1]).name + ': eliminati!', { good: true, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
+    } else if (e.t === 'die' && e.b && e.type === 'centro' && e.team !== ME && !sim.over && sim.foes(ME, e.team)) {
+      // caduto il centro la partita non è finita: si dice quanti edifici restano da abbattere
+      const n = sim.buildings.filter((b) => b.team === e.team && !b.dead).length;
+      if (n && R.seen(e.x, e.y))
+        note(n === 1 ? 'Centro nemico distrutto: resta un edificio' : `Centro nemico distrutto: restano ${n} edifici`, {
+          good: true,
+          ms: 8000,
+        });
     } else if (e.team !== ME) continue;
     else if (e.t === 'built') {
       const go = { x: e.x, y: e.y };
@@ -368,8 +389,10 @@ function gameEvents(events) {
       note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
     } else if (e.t === 'researched') {
       note('Volo ricercato: nell’officina c’è il telaio volante', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });
-    } else if (e.t === 'die' && e.b && e.type !== 'centro') {
-      note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
+    } else if (e.t === 'die' && e.b) {
+      if (e.type !== 'centro') note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
+      else if (!sim.over)
+        note('Centro di comando distrutto: resisti finché hai almeno un edificio', { alert: true, key: 'lost', ms: 8000 });
     }
   }
   const L = sim.teams[ME].lastHit;

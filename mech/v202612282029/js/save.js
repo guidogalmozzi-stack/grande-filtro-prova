@@ -97,7 +97,8 @@ export function learnStyle(sim, me) {
 // ---------- progressi (livelli sbloccati) e preferenze (musica, effetti)
 export function loadProgress() {
   const p = read(KEY_PROGRESS);
-  return { unlocked: Math.max(1, (p && p.unlocked) | 0), won: (p && p.won) | 0, best: (p && p.best) || {} };
+  // chi aveva vinto l'ultimo livello prima che ne arrivassero di nuovi trova aperto il successivo
+  return { unlocked: Math.max(1, (p && p.unlocked) | 0, ((p && p.won) | 0) + 1), won: (p && p.won) | 0, best: (p && p.best) || {} };
 }
 export function saveProgress(p) {
   write(KEY_PROGRESS, p);

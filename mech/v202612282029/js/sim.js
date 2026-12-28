@@ -14,7 +14,7 @@ export const CHASSIS = {
   medio: { name: 'Medio', hp: 200, speed: 2.2, cost: 100, armor: 1, r: 0.52, lab: false },
   pesante: { name: 'Pesante', hp: 420, speed: 1.6, cost: 160, armor: 2, r: 0.66, lab: true },
   // vola sopra rocce, acqua e dirupi: caro da produrre, e prima va ricercato in laboratorio
-  volante: { name: 'Volante', hp: 115, speed: 3.2, cost: 130, armor: 4, r: 0.44, lab: true, tech: 'volo', fly: true },
+  volante: { name: 'Volante', hp: 150, speed: 3.2, cost: 130, armor: 4, r: 0.44, lab: true, tech: 'volo', fly: true },
 };
 export const WEAPONS = {
   mitra: {
@@ -137,7 +137,8 @@ export function sightOf(b) {
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+export const LAST_BUILDINGS = 3; // senza centro di comando e con così pochi edifici, tutti vedono dove sono
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta', 'lanciamissili'];
 export const HARV = {
   name: 'Raccoglitore',
@@ -241,7 +242,7 @@ export class Sim {
     this.seed = opts.seed || (opts.restore && opts.restore.seed) || 1;
     this.rng = makeRng(this.seed);
     this.recordEvents = opts.recordEvents !== false;
-    const m = buildMap(opts.map || (opts.restore && opts.restore.map));
+    const m = buildMap(opts.map || (opts.restore && opts.restore.map), this.seed);
     this.map = m;
     this.n = N;
     this.hgt = m.hgt;
@@ -970,6 +971,8 @@ export class Sim {
       case 'sell': {
         const b = this.byId.get(c.bid);
         if (!b || !b.isB || b.team !== team || b.type === 'centro') return { ok: false };
+        if (!this.buildings.some((o) => o.team === team && o !== b && !o.dead))
+          return { ok: false, reason: 'È il tuo ultimo edificio' };
         let refund = Math.round(((b.spent || BUILDINGS[b.type].cost) * 0.5 * b.hp) / b.maxHp);
         if (b.up) refund += b.up.cost;
         if (b.res) refund += b.res.cost;
@@ -1261,7 +1264,8 @@ export class Sim {
         V.bLost++;
         this.ev({ t: 'die', b: true, type: t.type, id: t.id, team: t.team, x: t.x, y: t.y, size: t.size });
         this._removeBuilding(t);
-        if (t.type === 'centro') this._eliminate(t.team, srcTeam);
+        // si perde quando non resta in piedi nessun edificio
+        if (!this.buildings.some((b) => b.team === t.team && !b.dead)) this._eliminate(t.team, srcTeam);
       } else {
         if (t.kind === 'mech') {
           S.kills++;
@@ -1283,7 +1287,7 @@ export class Sim {
     }
   }
 
-  // Centro di comando distrutto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
+  // Nessun edificio rimasto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
   _eliminate(team, by) {
     this.teams[team].out = true;
     const left = this.teams.filter((T) => !T.out);
@@ -1659,7 +1663,8 @@ export class Sim {
       const travelling = u.trav >= 20;
       if (travelling && Math.hypot(u.x - u.ckx, u.y - u.cky) < 0.3) {
         u.stuck++;
-        this.harvStall += 1;
+        // un secondo di coda davanti a un varco non è un blocco: lo è restare fermi per due controlli di fila
+        if (u.stuck >= 2) this.harvStall += 1;
         u.path = null;
         if (u.hs === 'toField') u.hs = 'seek';
         if (u.stuck >= 3) {
@@ -1803,9 +1808,14 @@ export class Sim {
         u.fly || this.high(u.x, u.y),
       );
     for (const b of this.buildings) stamp(this.teams[b.team], b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
+    // alla fine non si deve cercare l'ultimo capanno: chi ha perso il centro e quasi tutto è segnato sulla mappa
+    const few = this.teams.map((T) => {
+      const own = this.buildings.filter((b) => b.team === T.id);
+      return own.length <= LAST_BUILDINGS && !own.some((b) => b.type === 'centro');
+    });
     for (const b of this.buildings) {
       for (const T of this.teams)
-        if (T.id !== b.team && !T.known.has(b.id) && T.vis[Math.floor(b.y) * N + Math.floor(b.x)])
+        if (T.id !== b.team && !T.known.has(b.id) && (few[b.team] || T.vis[Math.floor(b.y) * N + Math.floor(b.x)]))
           T.known.set(b.id, {
             id: b.id,
             team: b.team,

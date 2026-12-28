@@ -350,7 +350,7 @@ function buildingPanel(b) {
       sig += 'f' + b.own;
     } else sub += '<br>I mech nuovi vanno alla bandiera.';
   } else if (b.type === 'centro') {
-    sub += '<br>Se viene distrutto, la partita è persa.';
+    sub += '<br>Difende la base. Se cade si continua, finché resta un edificio.';
   } else if (b.type === 'raffineria' && b.done) {
     sub += '<br>Raccoglitori: ' + refHarv() + '.';
   }

@@ -1,12 +1,13 @@
 // Progetto Mech - le mappe.
-// Ogni mappa è simmetrica rispetto al centro (ruotata di mezzo giro), quindi è uguale per le due squadre.
+// Le prime tre sono disegnate a mano e simmetriche; le altre le compone genera.js seguendo le regole di mappe.js.
 // Nessuna dipendenza da grafica o pagina.
 
 import { MORE_MAPS } from './mappe.js';
+import { generate } from './genera.js';
 
 // Lato della mappa in celle. Ogni mappa ha il suo: buildMap() lo imposta, e chi importa N vede sempre quello attuale.
 export let N = 72;
-export const N_MAX = 112;
+export const N_MAX = 120;
 export function setSize(n) {
   N = n;
 }
@@ -61,8 +62,8 @@ function ridge(m, a, b, r) {
 }
 
 // Campo di cristalli a forma di ellisse, con il suo gemello. Al centro esatto il campo è uno solo.
-function field(m, cx, cy, rx, ry, rot, perCell, single) {
-  const central = single || Math.abs(cx - N / 2) < 0.01 && Math.abs(cy - N / 2) < 0.01;
+function field(m, cx, cy, rx, ry, rot, perCell) {
+  const central = Math.abs(cx - N / 2) < 0.01 && Math.abs(cy - N / 2) < 0.01;
   for (const mirror of [false, true]) {
     const id = m.fields.length;
     const f = { id, x: mirror ? N - cx : cx, y: mirror ? N - cy : cy, cells: [], total: 0 };
@@ -95,9 +96,6 @@ function field(m, cx, cy, rx, ry, rot, perCell, single) {
     if (central) break;
   }
 }
-
-// campo senza gemello (mappe a più di due basi)
-const lone = (m, cx, cy, rx, ry, rot, amt) => field(m, cx, cy, rx, ry, rot, amt, true);
 
 const bases = () => [
   { gx: 8, gy: 8 },
@@ -174,149 +172,6 @@ function cuore() {
   return m;
 }
 
-// ---------------------------------------------------------------- mappe descritte a pezzi
-// Le posizioni sono frazioni della mappa: u da 0 (base del giocatore) a 1 (base nemica), v di traverso da -1 a 1.
-// Ogni pezzo ha il suo gemello dall'altra parte. Per una mappa nuova basta un elenco di pezzi in mappe.js.
-const P = ([u, v]) => uv(u * N, v * N);
-const segDist = (x, y, [x1, y1], [x2, y2]) => {
-  const dx = x2 - x1,
-    dy = y2 - y1,
-    l2 = dx * dx + dy * dy || 1e-9;
-  const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / l2));
-  return Math.hypot(x - x1 - dx * t, y - y1 - dy * t);
-};
-function each(fn) {
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) fn(x + 0.5, y + 0.5, y * N + x);
-}
-// bordi irregolari, uguali per i due pezzi gemelli
-function wob(x, y) {
-  if (y > N / 2 || (y === N / 2 && x > N / 2)) {
-    x = N - x;
-    y = N - y;
-  }
-  return Math.sin(x * 0.9 + y * 0.35) * 0.5 + Math.sin(y * 0.8 - x * 0.5) * 0.5;
-}
-const twin = (p) => [N - p[0], N - p[1]];
-
-const PIECES = {
-  // tratto di roccia, bosco o acqua lungo una spezzata: [tipo, punti, mezza larghezza]
-  line(m, code, pts, r) {
-    const q = pts.map(P);
-    for (const side of [q, q.map(twin)])
-      each((x, y, i) => {
-        for (let k = 0; k + 1 < side.length; k++)
-          if (segDist(x, y, side[k], side[k + 1]) < r + wob(x, y) * Math.min(0.7, r * 0.25)) m.rock[i] = code;
-      });
-  },
-  blob(m, code, p, r, squash = 1) {
-    for (const c of [P(p), twin(P(p))])
-      each((x, y, i) => {
-        const a = x - c[0],
-          b = y - c[1],
-          al = (a + b) * Math.SQRT1_2,
-          ac = ((a - b) * Math.SQRT1_2) / squash;
-        if (Math.hypot(al, ac) < r + wob(x, y) * Math.min(0.9, r * 0.2)) m.rock[i] = code;
-      });
-  },
-  // altopiano: attorno a un segmento, con rampe [punto sul bordo in gradi, 0 = verso la base nemica]
-  hill(m, a, b, r, ramps) {
-    const A = P(a),
-      B = P(b);
-    const own = Math.hypot(A[0] + B[0] - N, A[1] + B[1] - N) < 0.5; // al centro: è il gemello di se stesso
-    if (own) ramps = [...ramps, ...ramps.map(([deg, from]) => [deg + 180, from ? 0 : 1])];
-    const make = (p, q, turn) => {
-      each((x, y, i) => {
-        const d = segDist(x, y, p, q) - r;
-        if (d < 1.4) m.hgt[i] = Math.max(m.hgt[i], d < 0.2 ? HILL : 0);
-        if (d < -0.8) {
-          if (m.rock[i] !== ROCK) m.rock[i] = 0;
-        } else if (d < 1.4) m.rock[i] = CLIFF;
-      });
-      for (const [deg, from] of ramps) {
-        const o = from ? q : p,
-          an = ((deg + turn) * Math.PI) / 180 + Math.PI / 4,
-          ux = Math.cos(an),
-          uy = Math.sin(an),
-          L = 6.5;
-        each((x, y, i) => {
-          const al = (x - o[0]) * ux + (y - o[1]) * uy - (r - 1.6),
-            ac = Math.abs((x - o[0]) * uy - (y - o[1]) * ux);
-          if (al < 0 || al > L + 1.5 || ac > 4) return;
-          const h = HILL * Math.max(0, Math.min(1, 1 - (al - 0.8) / (L - 1.6)));
-          if (ac <= 2.7) {
-            m.hgt[i] = al < 0.8 ? HILL : h;
-            m.rock[i] = 0;
-            m.noBuild[i] = 1;
-          } else if (al > 1.6 && al < L - 1.5 && !(segDist(x, y, p, q) < r - 0.8)) {
-            m.rock[i] = CLIFF;
-            m.hgt[i] = h * 0.5;
-          }
-        });
-      }
-    };
-    make(A, B, 0);
-    if (!own) make(twin(A), twin(B), 180);
-  },
-  // ponte sull'acqua: centro, direzione in gradi (0 = da una base all'altra), lunghezza
-  bridge(m, p, deg, len, w = 2.6) {
-    for (const [c, t] of [
-      [P(p), 0],
-      [twin(P(p)), 180],
-    ]) {
-      const an = ((deg + t) * Math.PI) / 180 + Math.PI / 4,
-        ux = Math.cos(an),
-        uy = Math.sin(an);
-      if (!t || Math.hypot(c[0] - P(p)[0], c[1] - P(p)[1]) > 0.5) m.bridges.push({ x: c[0], y: c[1], an, len, w });
-      each((x, y, i) => {
-        const al = Math.abs((x - c[0]) * ux + (y - c[1]) * uy),
-          ac = Math.abs((x - c[0]) * uy - (y - c[1]) * ux);
-        if (al > len / 2 + 2 || ac > w + 0.4) return;
-        if (al < len / 2 + 1 && ac < w) {
-          if (m.rock[i] === WATER) m.bridge[i] = 1;
-          if (m.rock[i]) m.rock[i] = 0;
-        }
-        m.noBuild[i] = 1;
-      });
-    }
-  },
-  field(m, p, rx, ry, rot, amt) {
-    const [x, y] = P(p);
-    field(m, x, y, rx, ry, rot, amt);
-  },
-};
-function fromParts(def) {
-  const m = blank();
-  const late = [];
-  for (const [kind, ...args] of def.parts) {
-    if (kind === 'field' || kind === 'bridge') late.push([kind, args]);
-    else PIECES[kind](m, ...args);
-  }
-  for (const [kind, args] of late) if (kind === 'bridge') PIECES.bridge(m, ...args);
-  // attorno alle basi il terreno è sempre libero e piano
-  const own = def.bases ? def.bases(N) : null;
-  if (own) {
-    m.bases = own.bases;
-    m.refs = own.refs;
-  }
-  for (const b of m.bases || bases())
-    each((x, y, i) => {
-      const d = Math.hypot(x - b.gx - 2, y - b.gy - 2);
-      if (d < 10.5) {
-        m.rock[i] = 0;
-        m.hgt[i] = 0;
-        m.bridge[i] = 0;
-        m.noBuild[i] = 0;
-      }
-    });
-  if (own) for (const f of own.home) lone(m, ...f);
-  else {
-    field(m, 19.5, 7.5, 3.2, 1.7, 0.5, def.home || 160);
-    field(m, 9.5, 25.5, 2.6, 1.7, 1.2, 170);
-  }
-  for (const [kind, args] of late) if (kind === 'field') PIECES.field(m, ...args);
-  return m;
-}
-
 export const MAPS = {
   altopiano: {
     name: 'Altopiano',
@@ -379,11 +234,12 @@ export const MAPS = {
 
 Object.assign(MAPS, MORE_MAPS);
 
-export function buildMap(id) {
+// seed: il seme della partita, che decide dove si parte e dove sta il cobalto
+export function buildMap(id, seed = 1) {
   const key = MAPS[id] ? id : 'altopiano',
     def = MAPS[key];
   N = def.size || 72;
-  const m = def.parts ? fromParts(def) : def.make();
+  const m = def.gen ? generate(key, def.gen, N, blank, seed) : def.make();
   m.id = key;
   m.n = N;
   m.look = def.look;
