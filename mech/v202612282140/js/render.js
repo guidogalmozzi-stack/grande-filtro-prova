@@ -277,7 +277,7 @@ export class Renderer {
         sh.uniforms.uMaskOn = shared.uMaskOn;
       }
       let v =
-        'uniform float uN;\nuniform float uG;\nvarying vec2 vFogUv;\n' +
+        'uniform float uN;\nuniform float uG;\nuniform sampler2D uFog;\nuniform float uFogOn;\nvarying vec2 vFogUv;\n' +
         (fx ? 'attribute vec2 aFx;\nvarying float vGlow;\n' : '') +
         (ground ? 'varying vec2 vMacroUv;\n' : '') +
         sh.vertexShader;
@@ -289,6 +289,8 @@ export class Renderer {
       v = v.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n vec4 fwp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n fwp = instanceMatrix * fwp;\n#endif\n fwp = modelMatrix * fwp;\n vFogUv = fwp.xz / uN;' +
+          // dove non si è mai stati tutto è piatto: rocce e alture non devono spuntare dal nero
+          '\n if (uFogOn > 0.5) { fwp.y *= smoothstep(0.02, 0.35, textureLod(uFog, vFogUv, 0.0).r);\n gl_Position = projectionMatrix * viewMatrix * fwp; }' +
           (ground
             ? '\n vMacroUv = (fwp.xz + ' + MARGIN.toFixed(1) + ') / uG;'
             : ''),
@@ -328,7 +330,8 @@ export class Renderer {
           '{ float fv = max(texture2D(uFog, vFogUv).r, 1.0 - uFogOn);',
           '  vec3 cV = gl_FragColor.rgb; float lum = dot(cV, vec3(0.3, 0.5, 0.2));',
           '  vec3 cE = mix(cV, vec3(lum) * vec3(0.86, 0.9, 1.0), 0.45) * 0.72;',
-          '  vec3 cU = mix(cV, vec3(lum) * vec3(0.72, 0.82, 1.0), 0.6) * 0.5;',
+          // mai esplorato: nero pieno, non si intuisce nemmeno la forma del terreno
+          '  vec3 cU = vec3(0.0);',
           '  gl_FragColor.rgb = fv < 0.5 ? mix(cU, cE, fv * 2.0) : mix(cE, cV, fv * 2.0 - 1.0); }',
           // mentre si costruisce: verde tenue dove si può, il resto in penombra
           ground
@@ -846,12 +849,12 @@ export class Renderer {
     // il cobalto si vede solo dove si è già esplorato
     const sim = this.sim,
       P = this.pCrystal,
-      ex = this.fogEnabled ? sim.teams[this.player].explored : null;
+      ore = this.fogEnabled ? sim.teams[this.player].ore : sim.crystal; // fuori vista: com'era l'ultima volta
     P.begin();
     for (const f of sim.fields)
       for (const i of f.cells) {
-        const amt = sim.crystal[i];
-        if (amt <= 0 || (ex && !ex[i])) continue;
+        const amt = ore[i];
+        if (amt <= 0) continue;
         const fr = amt / this.crystalBase[i],
           cx = (i % N) + 0.5,
           cz = ((i / N) | 0) + 0.5,
@@ -1530,8 +1533,14 @@ export class Renderer {
     this.pFlag.begin();
     const known = sim.teams[me].known;
     let commonFlag = false;
+    // fuori vista gli edifici nemici restano come li si è visti l'ultima volta, anche se nel frattempo sono caduti
+    const shown = [];
     for (const b of sim.buildings) {
-      if (b.team !== me && this.fogEnabled && !known.has(b.id)) continue;
+      if (b.team === me || !this.fogEnabled || this.seen(b.x, b.y)) shown.push(b);
+      else if (known.has(b.id)) shown.push(remembered(known.get(b.id)));
+    }
+    if (this.fogEnabled) for (const g of sim.teams[me].ghosts.values()) shown.push(remembered(g));
+    for (const b of shown) {
       const mk = mkey(b),
         M = this.bModels[mk],
         P = this.pB[mk],
@@ -1721,7 +1730,7 @@ export class Renderer {
 
     // ---- segni sul terreno: aloni dei cristalli, bruciature, ordini, cantiere fantasma
     for (const f of sim.fields)
-      if (f.total > 0 && (!this.fogEnabled || sim.explored(me, f.x, f.y)))
+      if (this.fogEnabled ? f.cells.some((i) => sim.teams[me].ore[i] > 0) && sim.explored(me, f.x, f.y) : f.total > 0)
         this._decal(
           f.x,
           f.y,
@@ -2040,6 +2049,10 @@ const C_WHITE = [0.85, 0.87, 0.88],
 const GHOST_OK = [0.2, 1.6, 0.5],
   GHOST_BAD = [2.0, 0.2, 0.15];
 // modello di un edificio: la torretta cambia aspetto a ogni livello
+// un edificio nemico com'era quando lo si è visto: niente barra della vita né lavori in corso
+function remembered(k) {
+  return { ...k, isB: true, hp: 1, maxHp: 1, done: k.done !== false, progress: k.progress ?? 1, aim: k.aim || 0, queue: [], up: null, res: null };
+}
 function mkey(b) {
   return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }

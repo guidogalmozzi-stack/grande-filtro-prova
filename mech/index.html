@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612282029/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612282140/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612282029/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612282140/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612282029/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612282140/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612282029/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612282140/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612282029/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612282140/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -160,6 +160,7 @@
   .pbtn .q { position: absolute; left: 4px; top: 4px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
     border-radius: 10px; background: var(--gold); color: #2a1c00; font: 700 14px/20px var(--title); text-align: center;
     pointer-events: none; }
+  .pbtn .cnt { position: absolute; right: 4px; top: 38px; padding: 1px 4px; border-radius: 5px; background: rgba(8, 18, 30, 0.75); font: 700 13px/1.1 var(--title); }
   .pbtn .cancel { position: absolute; left: 0; top: -31px; width: 40px; height: 30px; border-radius: 9px;
     background: linear-gradient(180deg, #c8543f, #8c2e20); border: 1.5px solid #ffb3a4; box-sizing: border-box;
     display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5); }
@@ -539,10 +540,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612282029/js/main.js"></script>
+<script type="module" src="v202612282140/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612282029";
+  const mine = "202612282140";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

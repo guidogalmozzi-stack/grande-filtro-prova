@@ -14,7 +14,7 @@ export const CHASSIS = {
   medio: { name: 'Medio', hp: 200, speed: 2.2, cost: 100, armor: 1, r: 0.52, lab: false },
   pesante: { name: 'Pesante', hp: 420, speed: 1.6, cost: 160, armor: 2, r: 0.66, lab: true },
   // vola sopra rocce, acqua e dirupi: caro da produrre, e prima va ricercato in laboratorio
-  volante: { name: 'Volante', hp: 115, speed: 3.2, cost: 130, armor: 4, r: 0.44, lab: true, tech: 'volo', fly: true },
+  volante: { name: 'Volante', hp: 150, speed: 3.2, cost: 130, armor: 4, r: 0.44, lab: true, tech: 'volo', fly: true },
 };
 export const WEAPONS = {
   mitra: {
@@ -137,7 +137,8 @@ export function sightOf(b) {
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+export const LAST_BUILDINGS = 3; // senza centro di comando e con così pochi edifici, tutti vedono dove sono
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta', 'lanciamissili'];
 export const HARV = {
   name: 'Raccoglitore',
@@ -241,7 +242,7 @@ export class Sim {
     this.seed = opts.seed || (opts.restore && opts.restore.seed) || 1;
     this.rng = makeRng(this.seed);
     this.recordEvents = opts.recordEvents !== false;
-    const m = buildMap(opts.map || (opts.restore && opts.restore.map));
+    const m = buildMap(opts.map || (opts.restore && opts.restore.map), this.seed);
     this.map = m;
     this.n = N;
     this.hgt = m.hgt;
@@ -278,7 +279,9 @@ export class Sim {
       money: START_MONEY,
       vis: new Uint8Array(N * N),
       explored: new Uint8Array(N * N),
-      known: new Map(), // edifici nemici visti: id -> {id,type,x,y,gx,gy}
+      known: new Map(), // edifici nemici visti: id -> come erano l'ultima volta che si sono visti
+      ghosts: new Map(), // edifici ricordati che nel frattempo non ci sono più
+      ore: new Float32Array(N * N), // cobalto com'era l'ultima volta che si è visto
       lastHit: { t: -99, x: 0, y: 0 },
       // bandiera comune a tutte le fabbriche; set: messa dal giocatore, n: mech già mandati lì
       rally: null,
@@ -336,6 +339,8 @@ export class Sim {
         vis: packBits(T.vis),
         explored: packBits(T.explored),
         known: [...T.known.values()],
+        ghosts: [...T.ghosts.values()],
+        ore: this.fields.flatMap((f) => f.cells.map((i) => T.ore[i])),
         lastHit: T.lastHit,
         lastUnitHit: T.lastUnitHit,
         rally: T.rally,
@@ -374,6 +379,10 @@ export class Sim {
       unpackBits(s.vis, T.vis);
       unpackBits(s.explored, T.explored);
       T.known = new Map(s.known.map((e) => [e.id, copy(e)]));
+      T.ghosts = new Map((s.ghosts || []).map((e) => [e.id, copy(e)]));
+      // salvataggi di prima: si parte da com'è adesso
+      let o = 0;
+      for (const f of this.fields) for (const i of f.cells) T.ore[i] = s.ore ? s.ore[o++] : T.explored[i] ? this.crystal[i] : 0;
       T.lastHit = copy(s.lastHit);
       T.lastUnitHit = s.lastUnitHit;
       T.stats = copy(s.stats);
@@ -636,13 +645,13 @@ export class Sim {
         if (b !== 0)
           return {
             ok: false,
-            reason:
-              b === 3
+            // di una zona mai vista non si dice che cosa c'è
+            reason: !this.teams[team].explored[y * N + x]
+              ? 'Zona inesplorata'
+              : b === 3
                 ? 'Troppo vicino a un altro edificio'
                 : b === 2
-                  ? this.teams[team].explored[y * N + x]
-                    ? 'Troppo vicino al cobalto'
-                    : 'Zona inesplorata'
+                  ? 'Troppo vicino al cobalto'
                   : ['Terreno roccioso', 'Qui ci sono gli alberi', 'Qui c’è acqua', 'Troppo vicino al dirupo'][
                       (this.rock[y * N + x] || 1) - 1
                     ],
@@ -756,7 +765,12 @@ export class Sim {
       }
     b.dead = true;
     this.byId.delete(b.id);
-    for (const T of this.teams) T.known.delete(b.id);
+    for (const T of this.teams) {
+      const k = T.known.get(b.id);
+      // chi non lo ha visto cadere lo ricorda ancora in piedi, finché non torna a guardare
+      if (k && !T.vis[Math.floor(b.y) * N + Math.floor(b.x)]) T.ghosts.set(b.id, k);
+      T.known.delete(b.id);
+    }
   }
 
   hasBuilding(team, type) {
@@ -778,6 +792,29 @@ export class Sim {
     let n = this.mechCount(team);
     for (const b of this.buildings) if (b.team === team) for (const q of b.queue) if (q.kind === 'mech') n++;
     return n;
+  }
+  // raccoglitori che lavorano per una raffineria, contando quelli in costruzione
+  harvAt(ref) {
+    let n = 0;
+    for (const u of this.units) if (u.kind === 'harv' && u.home === ref.id && !u.dead) n++;
+    for (const q of ref.queue) if (q.kind === 'harv') n++;
+    return n;
+  }
+  // c'è ancora cobalto a portata della raffineria?
+  oreNear(ref) {
+    return this.fields.some((f) => f.total > 0 && Math.hypot(f.x - ref.x, f.y - ref.y) < 14);
+  }
+  // un raccoglitore che cambia campo passa alla raffineria più vicina a quel campo
+  _rehome(u, f) {
+    let bd = 1e9;
+    for (const b of this.buildings) {
+      if (b.team !== u.team || b.type !== 'raffineria' || !b.done || b.dead) continue;
+      const d = Math.hypot(b.x - f.x, b.y - f.y);
+      if (d < bd) {
+        bd = d;
+        u.home = b.id;
+      }
+    }
   }
   harvCount(team) {
     let n = 0;
@@ -847,16 +884,17 @@ export class Sim {
         if (!nRef) return { ok: false, reason: 'Serve una Raffineria' };
         if (this.harvCount(team) >= nRef * HARV_PER_REF)
           return { ok: false, reason: 'Massimo ' + HARV_PER_REF + ' raccoglitori per raffineria' };
-        let best = null;
-        for (const b of this.buildings)
-          if (
-            b.team === team &&
-            b.type === 'raffineria' &&
-            b.done &&
-            (c.bid ? b.id === c.bid : true) &&
-            (!best || b.queue.length < best.queue.length)
-          )
+        // va alla raffineria che ne ha meno; per ultime quelle rimaste senza cobalto vicino
+        let best = null,
+          bs = 1e9;
+        for (const b of this.buildings) {
+          if (b.team !== team || b.type !== 'raffineria' || !b.done || (c.bid && b.id !== c.bid)) continue;
+          const v = this.harvAt(b) + (this.oreNear(b) ? 0 : 100);
+          if (v < bs) {
+            bs = v;
             best = b;
+          }
+        }
         if (!best) return { ok: false, reason: 'Serve una Raffineria' };
         T.money -= HARV.cost;
         T.stats.spent += HARV.cost;
@@ -945,7 +983,18 @@ export class Sim {
         for (const id of c.ids) {
           const u = this.byId.get(id);
           if (!u || u.team !== team || u.kind !== 'harv') continue;
-          if (f >= 0 && T.explored[cy * N + cx]) u.field = f;
+          if (f >= 0 && T.explored[cy * N + cx]) {
+            u.field = f;
+            this._rehome(u, this.fields[f]);
+            if (this.fields[f].total <= 0) {
+              // lo si ricorda pieno ma nel frattempo è finito: ci va e lo scopre
+              u.hs = 'manual';
+              u.timer = 0;
+              u.path = this._path(u, c.x, c.y);
+              u.pi = 0;
+              continue;
+            }
+          }
           u.hs = u.cargo >= HARV.carry ? 'toBase' : 'seek';
           u.path = null;
         }
@@ -970,6 +1019,8 @@ export class Sim {
       case 'sell': {
         const b = this.byId.get(c.bid);
         if (!b || !b.isB || b.team !== team || b.type === 'centro') return { ok: false };
+        if (!this.buildings.some((o) => o.team === team && o !== b && !o.dead))
+          return { ok: false, reason: 'È il tuo ultimo edificio' };
         let refund = Math.round(((b.spent || BUILDINGS[b.type].cost) * 0.5 * b.hp) / b.maxHp);
         if (b.up) refund += b.up.cost;
         if (b.res) refund += b.res.cost;
@@ -1261,7 +1312,8 @@ export class Sim {
         V.bLost++;
         this.ev({ t: 'die', b: true, type: t.type, id: t.id, team: t.team, x: t.x, y: t.y, size: t.size });
         this._removeBuilding(t);
-        if (t.type === 'centro') this._eliminate(t.team, srcTeam);
+        // si perde quando non resta in piedi nessun edificio
+        if (!this.buildings.some((b) => b.team === t.team && !b.dead)) this._eliminate(t.team, srcTeam);
       } else {
         if (t.kind === 'mech') {
           S.kills++;
@@ -1283,7 +1335,7 @@ export class Sim {
     }
   }
 
-  // Centro di comando distrutto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
+  // Nessun edificio rimasto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
   _eliminate(team, by) {
     this.teams[team].out = true;
     const left = this.teams.filter((T) => !T.out);
@@ -1504,6 +1556,7 @@ export class Sim {
       }
       if (!f) return -1;
       u.field = f.id;
+      this._rehome(u, f);
     }
     let best = -1,
       bs = 1e9;
@@ -1659,7 +1712,8 @@ export class Sim {
       const travelling = u.trav >= 20;
       if (travelling && Math.hypot(u.x - u.ckx, u.y - u.cky) < 0.3) {
         u.stuck++;
-        this.harvStall += 1;
+        // un secondo di coda davanti a un varco non è un blocco: lo è restare fermi per due controlli di fila
+        if (u.stuck >= 2) this.harvStall += 1;
         u.path = null;
         if (u.hs === 'toField') u.hs = 'seek';
         if (u.stuck >= 3) {
@@ -1803,20 +1857,39 @@ export class Sim {
         u.fly || this.high(u.x, u.y),
       );
     for (const b of this.buildings) stamp(this.teams[b.team], b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
+    // alla fine non si deve cercare l'ultimo capanno: chi ha perso il centro e quasi tutto è segnato sulla mappa
+    const few = this.teams.map((T) => {
+      const own = this.buildings.filter((b) => b.team === T.id);
+      return own.length <= LAST_BUILDINGS && !own.some((b) => b.type === 'centro');
+    });
     for (const b of this.buildings) {
-      for (const T of this.teams)
-        if (T.id !== b.team && !T.known.has(b.id) && T.vis[Math.floor(b.y) * N + Math.floor(b.x)])
-          T.known.set(b.id, {
-            id: b.id,
-            team: b.team,
-            type: b.type,
-            x: b.x,
-            y: b.y,
-            gx: b.gx,
-            gy: b.gy,
-            size: b.size,
-          });
+      for (const T of this.teams) {
+        if (T.id === b.team) continue;
+        const at = Math.floor(b.y) * N + Math.floor(b.x);
+        if (few[b.team] && !T.explored[at]) {
+          // anche il terreno attorno, altrimenti resterebbe nel nero
+          for (let y = Math.max(0, b.gy - 2); y < Math.min(N, b.gy + b.size + 2); y++)
+            for (let x = Math.max(0, b.gx - 2); x < Math.min(N, b.gx + b.size + 2); x++) T.explored[y * N + x] = 1;
+        }
+        if (!T.vis[at] && !(few[b.team] && !T.known.has(b.id))) continue;
+        let k = T.known.get(b.id);
+        if (!k) {
+          k = { id: b.id, team: b.team, type: b.type, x: b.x, y: b.y, gx: b.gx, gy: b.gy, size: b.size };
+          T.known.set(b.id, k);
+        }
+        // com'è adesso: fuori vista si continuerà a ricordarlo così
+        k.lvl = b.lvl;
+        k.done = b.done;
+        k.progress = b.progress;
+        k.face = b.face;
+        k.aim = b.aim;
+      }
     }
+    for (const f of this.fields)
+      for (const i of f.cells) for (const T of this.teams) if (T.vis[i]) T.ore[i] = this.crystal[i];
+    for (const T of this.teams)
+      for (const g of T.ghosts.values())
+        if (T.vis[Math.floor(g.y) * N + Math.floor(g.x)]) T.ghosts.delete(g.id);
   }
 
   // Stallo: cristalli finiti e nessuno può più costruire un mech. Vince chi ha conservato più edifici.

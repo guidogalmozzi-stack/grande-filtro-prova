@@ -178,6 +178,17 @@ function updateProd() {
       ok = T.money >= designCost(ch, wp) && !full && sim.designAllowed(ME, ch, wp);
     }
     el.classList.toggle('off', !ok);
+    if (k === 'harv') {
+      // quanti se ne hanno sul massimo possibile: due per ogni raffineria
+      let cnt = el.querySelector('.cnt');
+      if (!cnt) {
+        cnt = document.createElement('div');
+        cnt.className = 'cnt';
+        el.appendChild(cnt);
+      }
+      const t = sim.harvCount(ME) + '/' + refs.length * HARV_PER_REF;
+      if (cnt.textContent !== t) cnt.textContent = t;
+    }
     let badge = el.querySelector('.q'),
       cancel = el.querySelector('.cancel');
     if (q[k]) {
@@ -350,9 +361,16 @@ function buildingPanel(b) {
       sig += 'f' + b.own;
     } else sub += '<br>I mech nuovi vanno alla bandiera.';
   } else if (b.type === 'centro') {
-    sub += '<br>Se viene distrutto, la partita è persa.';
+    sub += '<br>Difende la base. Se cade si continua, finché resta un edificio.';
   } else if (b.type === 'raffineria' && b.done) {
-    sub += '<br>Raccoglitori: ' + refHarv() + '.';
+    const n = G.sim.harvAt(b);
+    sub +=
+      '<br>Raccoglitori qui: ' +
+      n +
+      (G.sim.oreNear(b) ? '' : ' (cobalto vicino finito)') +
+      '. In tutto ' +
+      refHarv() +
+      ', due per raffineria.';
   }
   let small = '';
   if (b.done)
