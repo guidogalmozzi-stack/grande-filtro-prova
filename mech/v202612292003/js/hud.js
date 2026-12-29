@@ -316,7 +316,7 @@ function buildingPanel(b) {
       sig += 'f' + b.own;
     } else sub += '<br>I mech nuovi vanno alla bandiera.';
   } else if (b.type === 'centro') {
-    sub += '<br>Difende la base. Se cade si continua, finché resta un edificio.';
+    sub += '<br>Difende la zona. Se cade, la partita è persa.';
   } else if (b.type === 'raffineria' && b.done) {
     const n = G.sim.harvAt(b);
     sub +=

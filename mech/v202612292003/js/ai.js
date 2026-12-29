@@ -253,7 +253,7 @@ export class AI {
       this.adaptT = this.sim.time;
       this.adapt();
     }
-    // nella guida chi ha perso il centro di comando non si riprende: restano solo gli ultimi edifici da abbattere
+    // nella guida chi perde il quartier generale è fuori
     if (!this.tiny || this.mine('centro').length) {
       this.economy();
       this.production();
@@ -322,6 +322,15 @@ export class AI {
     if (refs.length && !s.harvCount(this.team) && T.money < HARV.cost) {
       // senza raccoglitori e senza cobalto: si vende qualcosa per ripartire
       const b = this.mine('laboratorio')[0] || s.buildings.find((q) => q.team === this.team && isTurret(q.type) && q.done) || refs[1];
+      if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
+    }
+    // senza mech e senza entrate da un po': si vende ciò che non serve a combattere, per tornare in campo
+    if (T.stats.harvested !== this.lastCob || s.mechCount(this.team)) {
+      this.lastCob = T.stats.harvested;
+      this.dryAt = now;
+    } else if (P.smart && now - (this.dryAt || 0) > 30 && T.money < s.designNow(this.team).cost && this.mine('fabbrica').length) {
+      const own = (t) => this.mine(t),
+        b = own('laboratorio')[0] || own('raffineria')[1] || own('fabbrica')[1] || own('lanciamissili')[0] || own('torretta')[0];
       if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
     }
     // prossimo edificio
@@ -456,12 +465,15 @@ export class AI {
       const m = this.mem,
         F = this.profile || { ch: {} },
         see = (c) => (m.n > 3 ? m.ch[c] || 0 : (F.ch && F.ch[c]) || 0);
-      const top = CH_KEYS.slice().sort((a, b) => see(b) - see(a))[0];
+      // tutti cominciano con le gomme leggere: da sole non dicono ancora niente dello stile di chi gioca
+      const top = CH_KEYS.filter((c) => c !== 'leggero').sort((a, b) => see(b) - see(a))[0];
       if (see(top)) {
         this.turnAt = this.sim.time;
         return (this.path = this.answer(top));
       }
       if (this.sim.time < 200) return []; // prima vuole vedere chi ha davanti
+      this.turnAt = this.sim.time;
+      return (this.path = ['missili', 'medio', 'assedio', 'blindata']); // non ha capito: una via di mezzo, poi si corregge
     }
     const base = one(MAINS.v),
       gun = one(MAINS.a);
@@ -914,12 +926,12 @@ export class AI {
     }
   }
 
-  // L'edificio nemico che conviene colpire: chi è alle prime armi va sul più vicino, chi è abile cerca quello che
-  // vale di più ed è meno difeso; le tribù da assalto in massa vanno dritte al centro di comando.
+  // L'edificio nemico che conviene colpire (il quartier generale decide la partita, quindi vale più di tutti): chi è alle prime armi va sul più vicino, chi è abile cerca quello che
+  // vale di più ed è meno difeso; le tribù da assalto in massa vanno dritte al quartier generale.
   pickTarget(cx, cy) {
     const P = this.P,
       known = this.foeKnown(),
-      VAL = { centro: 1, raffineria: 1.3, fabbrica: 1.1, laboratorio: 0.8, torretta: 0.3, lanciamissili: 0.4 };
+      VAL = { centro: 1.9, raffineria: 1.3, fabbrica: 1.1, laboratorio: 0.8, torretta: 0.3, lanciamissili: 0.4 };
     let best = null,
       bs = -1e9;
     for (const k of known) {
@@ -945,7 +957,7 @@ export class AI {
 
   // punto lungo la strada verso il bersaglio, a una certa distanza da esso
   stagePoint(x0, y0, x1, y1, back) {
-    const p = this.sim.findPath(x0, y0, x1, y1);
+    const p = this.sim.findPath(x0, y0, x1, y1, 0, this.team);
     let px = x1,
       py = y1,
       left = back;
