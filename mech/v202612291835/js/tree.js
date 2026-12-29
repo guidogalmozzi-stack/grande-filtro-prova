@@ -1,5 +1,5 @@
 // Progetto Mech - la schermata dei due alberi: arma e base. Mentre è aperta la partita è ferma.
-import { RESEARCH, RKEYS, ROOT, MAINS, tipsOf, modelOf, researchBlock } from './albero.js';
+import { RESEARCH, RKEYS, ROOT, MAINS, tipsOf, modelOf, researchBlock, backOf } from './albero.js';
 import { BUILDINGS, CHASSIS, WEAPONS, design } from './sim.js';
 import { $, G, snd, ME, hooks, note, icon, thumb, GEM } from './app.js';
 
@@ -34,6 +34,7 @@ const PIC = {
 const NAME = (k) => (ROOTS[k] || RESEARCH[k]).name;
 
 let tab = 'a',
+  sure = '', // passo indietro in attesa del secondo tocco di conferma
   sig = '';
 const pick = { a: ROOT.a, v: ROOT.v };
 export let treeOpen = false;
@@ -42,6 +43,7 @@ const running = (k) => labs().find((b) => b.res && b.res.key === k);
 
 export function openTree(t) {
   treeOpen = true;
+  sure = '';
   G.designOpen = true;
   sig = '';
   if (t === 'a' || t === 'v') tab = t;
@@ -69,6 +71,15 @@ function stateOf(k) {
     no = researchBlock(all, k);
   if (!no) return r.up && !G.sim.teams[ME].tech[r.up] ? 'wait' : 'open';
   return no.startsWith('Hai già') || (r.up && has(r.g, 1)) ? 'closed' : 'wait';
+}
+// quale scelta va tolta per cambiare strada: il nodo stesso se è già scelto, altrimenti quella che lo tiene chiuso
+function undoFor(k, z) {
+  if (!RESEARCH[k] || (z !== 'done' && z !== 'closed')) return null;
+  const tech = G.sim.teams[ME].tech,
+    r = RESEARCH[k],
+    key = z === 'done' ? k : r.up && tech[r.up] ? tipsOf(r.up).find((t) => tech[t]) : MAINS[r.g].find((t) => tech[t]);
+  const B = key && backOf(tech, key);
+  return B ? { key, ...B } : null;
 }
 // come sarebbe il mech con questo nodo, tenendo ciò che si è scelto nell'altro albero
 function withNode(k) {
@@ -156,10 +167,11 @@ export function renderTree() {
     free = L.some((b) => b.done && !b.res),
     k = pick[tab],
     r = RESEARCH[k],
-    poor = r && T.money < r.cost,
+    U = undoFor(k, st[k]),
+    poor = r && T.money < (U ? U.cost : r.cost),
     prog = r && running(k),
     pct = prog ? Math.floor((prog.res.t / prog.res.time) * 100) : 0;
-  const s = [tab, k, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
+  const s = [tab, k, sure, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
   if (s === sig) return;
   sig = s;
   for (const b of $('tTabs').children) b.classList.toggle('on', b.dataset.b === tab);
@@ -182,7 +194,12 @@ export function renderTree() {
     cls = 'gold';
   const z = st[k];
   if (!r) [label, cls] = ['Tutti partono da qui', 'off'];
-  else if (z === 'done') [label, cls] = [icon('ok') + 'Scelto', 'off'];
+  else if (U && !lab) [label, cls] = [z === 'done' ? icon('ok') + 'Scelto' : 'Strada chiusa', 'off'];
+  else if (U) {
+    // si torna indietro pagando: due tocchi, così non capita per sbaglio
+    cls = (sure === U.key ? 'red' : '') + (poor ? ' off' : '');
+    label = (sure === U.key ? 'Confermi?' : z === 'done' ? 'Torna indietro' : 'Lascia ' + NAME(U.key)) + GEM + U.cost;
+  } else if (z === 'done') [label, cls] = [icon('ok') + 'Scelto', 'off'];
   else if (z === 'run') [label, cls] = [icon('up') + 'In arrivo: ' + pct + '%', 'off'];
   else if (z === 'closed') [label, cls] = ['Strada chiusa', 'off'];
   else if (z === 'wait') [label, cls] = [icon('lock') + 'Prima ' + NAME(r.up), 'off'];
@@ -201,6 +218,7 @@ $('tTabs').addEventListener('click', (e) => {
   const el = e.target.closest('[data-b]');
   if (!el) return;
   tab = el.dataset.b;
+  sure = '';
   snd.play('click');
   renderTree();
 });
@@ -208,12 +226,35 @@ $('tGraph').addEventListener('click', (e) => {
   const el = e.target.closest('[data-k]');
   if (!el) return;
   pick[tab] = el.dataset.k;
+  sure = '';
   snd.play('click');
   renderTree();
 });
 $('tBuy').addEventListener('click', () => {
   const key = pick[tab],
-    st = stateOf(key);
+    st = stateOf(key),
+    U = undoFor(key, st);
+  if (U) {
+    if (sure !== U.key && G.sim.teams[ME].money >= U.cost) {
+      sure = U.key;
+      snd.play('click');
+      renderTree();
+      return;
+    }
+    sure = '';
+    const r = G.sim.cmd(ME, { c: 'back', key: U.key });
+    if (r.ok) {
+      snd.play('upgrade');
+      note(NAME(U.key) + ': tolto. Adesso puoi cambiare strada', { key: 'up' });
+      if (st === 'done') pick[tab] = RESEARCH[key].up || ROOT[tab];
+    } else {
+      note(r.reason || 'Non disponibile', { alert: true, key: 'up' });
+      snd.play('error');
+    }
+    hooks.updateHud();
+    renderTree();
+    return;
+  }
   if (st !== 'open') return;
   if (!labs().length) {
     const cost = BUILDINGS.laboratorio.cost;

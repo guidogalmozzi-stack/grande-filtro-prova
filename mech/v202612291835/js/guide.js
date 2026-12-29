@@ -136,13 +136,13 @@ export const STEPS = [
     },
   ),
   {
-    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e base. Il tempo si ferma.',
+    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e base, a tempo fermo. Pagando puoi anche tornare indietro.',
     enter: (c) => c.api.releaseIn(25),
     ok: true,
     done: () => false,
   },
   {
-    text: "Ora tocca a te: costruisci un esercito, selezionalo con <b>Tutti</b> e distruggi <b>tutti gli edifici</b> nemici, dall'altra parte della mappa.",
+    text: "Ora tocca a te: costruisci un esercito, selezionalo con <b>Tutti</b> e distruggi il <b>quartier generale</b> nemico, dall'altra parte della mappa.",
     enter: (c) => c.api.showEnemySide(),
     ok: true,
     done: () => false,

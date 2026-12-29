@@ -259,8 +259,8 @@ function endMatch() {
   const title = $('endTitle');
   title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
   title.className = win ? 'win' : 'lose';
-  let why = win ? 'Tutti gli edifici nemici distrutti' : 'Tutti i tuoi edifici sono stati distrutti';
-  if (sim.stalemate) why = 'Cobalto esaurito: conta chi ha conservato più edifici';
+  let why = win ? 'Quartier generale nemico distrutto' : 'Il tuo quartier generale è stato distrutto';
+  if (sim.stalemate) why = 'Nessuno può più vincere';
   $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
   // progressi: vincere sblocca il livello successivo
   const next = G.level + 1 < LEVELS.length ? G.level + 1 : -1;
@@ -358,14 +358,13 @@ function gameEvents(events) {
       note(tribeOf(foesOf(LEVELS[G.level])[e.team - 1]).name + ': eliminati!', { good: true, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
-    } else if (e.t === 'die' && e.b && e.type === 'centro' && e.team !== ME && !sim.over && sim.foes(ME, e.team)) {
-      // caduto il centro la partita non è finita: si dice quanti edifici restano da abbattere
-      const n = sim.buildings.filter((b) => b.team === e.team && !b.dead).length;
-      if (n && R.seen(e.x, e.y))
-        note(n === 1 ? 'Centro nemico distrutto: resta un edificio' : `Centro nemico distrutto: restano ${n} edifici`, {
-          good: true,
-          ms: 8000,
-        });
+    } else if (e.t === 'still') {
+      note(
+        e.left > 60
+          ? (e.alone ? 'Non puoi più costruire né raccogliere: se nessuno attacca' : 'Nessuno ha più mech né cobalto in arrivo: se resta così') + ', fra 2 minuti è pareggio'
+          : 'Nessuno può più costruire né raccogliere: fra 30 secondi è pareggio',
+        { alert: true, ms: 9000, key: 'still' },
+      );
     } else if (e.team !== ME) continue;
     else if (e.t === 'built') {
       const go = { x: e.x, y: e.y };
@@ -386,9 +385,7 @@ function gameEvents(events) {
       const R = RESEARCH[e.key];
       note(R.name + ': ricerca finita. Vale per i mech che costruisci da adesso', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });
     } else if (e.t === 'die' && e.b) {
-      if (e.type !== 'centro') note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
-      else if (!sim.over)
-        note('Centro di comando distrutto: resisti finché hai almeno un edificio', { alert: true, key: 'lost', ms: 8000 });
+      if (e.type !== 'centro' && !sim.over) note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
     }
   }
   const L = sim.teams[ME].lastHit;

@@ -72,6 +72,14 @@ export function researchBlock(tech, key) {
   return '';
 }
 
+// Tornare indietro: si paga metà di ciò che si toglie, senza rimborso. Togliendo un ramo cade anche la sua specializzazione.
+export const BACK = 0.5;
+export function backOf(tech, key) {
+  if (!tech[key]) return null;
+  const keys = [key, ...tipsOf(key).filter((t) => tech[t])];
+  return { keys, cost: Math.round(keys.reduce((n, k) => n + RESEARCH[k].cost, 0) * BACK) };
+}
+
 // ---------------------------------------------------------------- torri: ogni torre si potenzia per conto suo, due volte
 export const TURRET_UP = {
   torretta: {
