@@ -136,7 +136,7 @@ export const STEPS = [
     },
   ),
   {
-    text: 'Toccando la torretta puoi <b>potenziarla</b>: più danni, più gittata, più corazza. Il <b>laboratorio</b> sblocca telaio pesante, missili e torretta di livello 3.',
+    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Nel <b>laboratorio</b> c’è l’albero dei potenziamenti di telai e armi.',
     enter: (c) => c.api.releaseIn(25),
     ok: true,
     done: () => false,

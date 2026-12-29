@@ -53,9 +53,29 @@ export function saveMatch(sim, extra) {
   const text = JSON.stringify({ v: SAVE_VERSION, extra, sim: sim.serialize() });
   return write(KEY_MATCH, text) ? text.length : 0;
 }
+// Partite salvate prima dell'albero dei potenziamenti (versione 3): si continuano, con quello che avevano già sbloccato.
+export function modern(d) {
+  if (!d || d.v !== 3 || !d.sim) return d;
+  const S = d.sim;
+  for (const u of S.units) u.mods = [];
+  for (const b of S.buildings) {
+    b.mods = ['gittata', 'cadenza'].slice(0, (b.lvl || 1) - 1);
+    b.res = null;
+    b.up = null;
+    for (const q of b.queue) q.mods = [];
+  }
+  S.teams.forEach((T, t) => {
+    const lab = S.buildings.some((b) => b.team === t && b.type === 'laboratorio' && b.done);
+    T.tech = T.tech && T.tech.volo ? { volante: 1, missili: 1 } : lab ? { pesante: 1, missili: 1 } : {};
+    for (const k of T.known) k.mods = [];
+  });
+  for (const a of S.ais) if (a) a.nextDesign = null;
+  d.v = S.v = SAVE_VERSION;
+  return d;
+}
 // Restituisce {sim, extra} oppure null. Un salvataggio vecchio o illeggibile viene buttato.
 export function loadMatch() {
-  const d = read(KEY_MATCH);
+  const d = modern(read(KEY_MATCH));
   if (!d) return null;
   try {
     if (d.v !== SAVE_VERSION || !d.sim || !d.extra) throw new Error('versione');
@@ -66,7 +86,7 @@ export function loadMatch() {
   }
 }
 export function hasMatch() {
-  const d = read(KEY_MATCH);
+  const d = modern(read(KEY_MATCH));
   if (d && d.v === SAVE_VERSION && d.sim && d.extra) return d.extra;
   if (d) remove(KEY_MATCH);
   return null;

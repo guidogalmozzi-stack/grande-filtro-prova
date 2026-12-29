@@ -92,7 +92,7 @@ function situation(sim) {
     const S = sim.teams[t].stats,
       b = {};
     for (const q of sim.buildings) if (q.team === t) b[q.type] = (b[q.type] || 0) + 1;
-    return { cristalli: Math.round(sim.teams[t].money), mech: sim.mechCount(t), edifici: b, conti: S };
+    return { cristalli: Math.round(sim.teams[t].money), mech: sim.mechCount(t), edifici: b, albero: Object.keys(sim.teams[t].tech), conti: S };
   };
   const out = { io: side(ME), nemico: side(1) };
   if (sim.nt > 2) out.nemico2 = side(2);

@@ -1,5 +1,6 @@
 // Progetto Mech - avvio, partita, salvataggio automatico, menu e guida.
 import { Sim, TICK, BUILDINGS } from './sim.js';
+import { RESEARCH } from './albero.js';
 import { AI } from './ai.js';
 import { LEVELS } from './levels.js';
 import { tribeOf } from './tribes.js';
@@ -32,6 +33,7 @@ import {
   updateHud,
   resetHud,
   closeDesign,
+  refreshDesigns,
   cancelPlacing,
   placePreview,
   buildMenuOpen,
@@ -376,7 +378,7 @@ function gameEvents(events) {
       const go = { x: e.x, y: e.y };
       ping(e.x, e.y, '#7df0a8');
       if (e.type === 'laboratorio') {
-        note('Laboratorio pronto. Sbloccati: telaio pesante, missili, torre missilistica e ricerca del volo', {
+        note('Laboratorio pronto: toccalo per aprire l’albero dei potenziamenti', {
           good: true,
           go,
           ms: 9000,
@@ -388,7 +390,9 @@ function gameEvents(events) {
     } else if (e.t === 'upgraded') {
       note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
     } else if (e.t === 'researched') {
-      note('Volo ricercato: nell’officina c’è il telaio volante', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });
+      const R = RESEARCH[e.key];
+      if (R.g === 'telaio' && R.step === 1) refreshDesigns();
+      note(R.name + ': ricerca finita. Vale per i mech che costruisci da adesso', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });
     } else if (e.t === 'die' && e.b) {
       if (e.type !== 'centro') note(BUILDINGS[e.type].name + ' distrutta', { alert: true, key: 'lost' });
       else if (!sim.over)
@@ -786,7 +790,7 @@ function renderLevels() {
       '</div>'
     );
   }).join('');
-  [...list.children].forEach((el, i) => drawMapThumb(el.querySelector('canvas'), shown[i].map));
+  [...list.children].forEach((el, i) => drawMapThumb(el.querySelector('canvas'), shown[i].map, !((progress.won || 0) > from + i || progress.unlocked > from + i + 1)));
   $('lvlPrev').classList.toggle('off', lvlPage === 0);
   $('lvlNext').classList.toggle('off', lvlPage === pages - 1);
   $('lvlNote').textContent = saved

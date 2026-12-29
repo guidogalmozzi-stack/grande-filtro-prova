@@ -88,7 +88,7 @@ export function pick(x, y, mouse) {
         for (let dx = -r; dx <= r; dx++) {
           const nx = cx + dx,
             ny = cy + dy;
-          if (sim.inMap(nx, ny) && sim.crystal[ny * N + nx] > 0 && sim.explored(ME, nx, ny))
+          if (sim.inMap(nx, ny) && (R.fogEnabled ? sim.teams[ME].ore : sim.crystal)[ny * N + nx] > 0)
             return { crystal: { x: nx + 0.5, y: ny + 0.5 }, ground: g };
         }
       }

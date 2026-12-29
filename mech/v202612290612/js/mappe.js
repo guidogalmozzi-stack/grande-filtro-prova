@@ -158,7 +158,7 @@ export const MORE_MAPS = {
   delta: M('Il delta', 94, 'palude', { seme: 14, zone: 11, gruppi: 4, ponti: 4, varchi: 0.2, aperto: 0.4, muro: [B], giro: 1.5 }),
   gemelli: M('Altipiani gemelli', 96, 'prato', { seme: 15, zone: 10, gruppi: 2, ponti: 2, varchi: 0.2, aperto: 0.2, muro: [R, B], alture: 4, giro: 1.4 }),
   tempesta: M('Tempesta bianca', 98, 'neve', { seme: 319, zone: 13, gruppi: 2, ponti: 1, varchi: 0.1, aperto: 0.1, muro: [R], alture: 2, giro: 1.7 }),
-  pianeta: M('Il cuore del pianeta', 100, 'viola', { seme: 17, zone: 14, gruppi: 3, ponti: 4, varchi: 0.15, aperto: 0.15, muro: [R, B], alture: 3, giro: 1.5 }),
+  pianeta: M('Il cuore del pianeta', 100, 'viola', { seme: 220, zone: 14, gruppi: 3, ponti: 4, varchi: 0.15, aperto: 0.15, muro: [R, B], alture: 3, giro: 1.5 }),
   // tre basi (livelli da 21 in poi)
   trefiumi: M('Tre fiumi', 100, 'prato', { seme: 21, basi: 3, zone: 12, gruppi: 3, ponti: 3, varchi: 0.3, aperto: 0.4, muro: [B, R], giro: 1.15 }),
   valichi: M('I tre valichi', 102, 'autunno', { seme: 22, basi: 3, zone: 13, varchi: 0.15, aperto: 0.1, muro: [R], giro: 1.15 }),

@@ -17,8 +17,11 @@ import {
   RESEARCH,
   isTurret,
   designCost,
+  costOf,
+  weaponOf,
   makeRng,
 } from './sim.js';
+import { TURRET_UP, researchBlock, chassisLine } from './albero.js';
 import { tribeOf } from './tribes.js';
 
 // Dall'abilità ai comportamenti. Nessun vantaggio materiale: solo testa e mano.
@@ -56,6 +59,7 @@ export function skillParams(skill) {
     prongs: s >= 0.6, // attacca da due parti
     turretT: 240, // ogni quanti secondi si concede una torre in più
     raiders: 0, // parte dell'ondata mandata contro le miniere lontane
+    research: s < 0.12 ? 0 : s < 0.3 ? 2 : s < 0.5 ? 4 : s < 0.7 ? 6 : 8, // quanto va avanti nell'albero dei potenziamenti
     tinyWave: 2, // ondate della guida del primo livello
   };
 }
@@ -320,7 +324,7 @@ export class AI {
       s.cmd(this.team, { c: 'harvester' });
     if (refs.length && !s.harvCount(this.team) && T.money < HARV.cost) {
       // senza raccoglitori e senza cobalto: si vende qualcosa per ripartire
-      const b = this.mine('laboratorio')[0] || s.buildings.find((q) => q.team === this.team && isTurret(q.type) && q.done);
+      const b = this.mine('laboratorio')[0] || s.buildings.find((q) => q.team === this.team && isTurret(q.type) && q.done) || refs[1];
       if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
     }
     // prossimo edificio
@@ -367,6 +371,8 @@ export class AI {
         wants.push('fabbrica');
     }
     const income = s.harvCount(this.team) > 0 && fields.some((f) => f.total > 0);
+    // chi è abile non rimanda all'infinito i potenziamenti per avere un'altra miniera
+    if (P.multi && fabs.length && activeRefs > 1 && Object.keys(T.tech).length < now / 110 && this.research(labs, nMech, safe)) return;
     for (let want of P.multi ? wants : wants.slice(0, 1)) {
       if (want === 'torretta') want = this.turretType();
       const cost = BUILDINGS[want].cost;
@@ -382,13 +388,7 @@ export class AI {
       }
     }
     if (wants.length && !P.multi) return;
-    if (this.wantAir() && !labs.some((b) => b.res) && labs.some((b) => b.done)) {
-      // il volo si ricerca una volta sola
-      this.reserve = RESEARCH.volo.cost;
-      if (T.money >= RESEARCH.volo.cost)
-        s.cmd(this.team, { c: 'research', bid: labs.find((b) => b.done).id, key: 'volo' });
-      return;
-    }
+    if (this.research(labs, nMech, safe)) return;
     this.upgradeTurrets(tors);
   }
 
@@ -448,14 +448,61 @@ export class AI {
     return spot;
   }
 
-  wantAir() {
+  // ---------- albero dei potenziamenti: ogni tribù ha la sua strada, chi è abile la percorre fino in fondo
+  tree() {
+    if (this.path) return this.path;
+    const T = tribeOf(this.tribe);
+    if (T.tree) return (this.path = T.tree);
+    const one = (...a) => a[Math.floor(this.rng() * a.length)],
+      m = this.mem;
+    let line = one('agile', 'pesante', 'volante'),
+      gun = one('mitra', 'laser', 'cannone', 'missili');
+    if (T.adapt && m.n > 3) {
+      // la tribù che impara risponde al telaio che ha visto di più
+      const top = CH_KEYS.slice().sort((a, b) => (m.ch[b] || 0) - (m.ch[a] || 0))[0];
+      [line, gun] = {
+        leggero: ['volante', 'mitra'],
+        medio: ['pesante', 'cannone'],
+        pesante: ['agile', 'cannone'],
+        volante: ['agile', 'mitra'],
+      }[top];
+    } else if (T.adapt && this.sim.time < 260) return []; // prima vuole vedere chi ha davanti
+    const g = {
+        mitra: ['canna', 'canna2'],
+        laser: one(['lente', 'lente2'], ['sovra', 'sovra2']),
+        cannone: line === 'pesante' ? ['perforante', 'perforante2'] : ['esplosivo', 'esplosivo2'],
+        missili: one(['grappolo', 'grappolo2'], ['lungo', 'lungo2']),
+      }[gun],
+      body = one('corazza', 'motori');
+    return (this.path = [line, ...(gun === 'missili' ? ['missili'] : []), g[0], body, g[1], body + '2', ...(gun === 'missili' ? [] : ['missili'])]);
+  }
+  nextResearch() {
+    const tech = this.sim.techAll(this.team);
+    if (Object.keys(tech).length >= this.P.research) return '';
+    return this.tree().find((k) => !tech[k] && !researchBlock(tech, k)) || '';
+  }
+  // compra la prossima ricerca; restituisce true se sta mettendo da parte il cobalto
+  research(labs, nMech, safe) {
     const s = this.sim,
-      T = tribeOf(this.tribe);
-    if (s.teams[this.team].tech.volo) return false;
-    // la tribù che impara prende il volo se il giocatore non ha niente per abbatterlo
-    const m = this.mem;
-    const weak = T.adapt && s.time > 300 && m.n > 5 && (m.wp.mitra || 0) + (m.wp.missili || 0) < m.n * 0.25;
-    return !!T.air || weak;
+      T = s.teams[this.team],
+      lab = labs.find((b) => b.done && !b.res);
+    if (!lab || labs.some((b) => b.res)) return false;
+    const key = this.nextResearch();
+    if (!key) return false;
+    const first = !!tribeOf(this.tribe).air && !chassisLine(T.tech),
+      cost = RESEARCH[key].cost;
+    if (!first && (!safe || nMech < Math.min(3 + 2 * Object.keys(T.tech).length, this.armyCap() - 2))) return false;
+    if (T.money >= cost) s.cmd(this.team, { c: 'research', bid: lab.id, key });
+    else this.reserve = cost;
+    return true;
+  }
+  // mech che sa tenere in campo, in proporzione al limite del suo telaio
+  armyCap() {
+    const cap = this.sim.capOf(this.team);
+    return Math.min(cap, Math.round((this.P.armyMax * cap) / CAP));
+  }
+  wantAir() {
+    return this.P.research > 0 && !!tribeOf(this.tribe).air && !chassisLine(this.sim.teams[this.team].tech);
   }
   turretType() {
     const s = this.sim;
@@ -476,7 +523,11 @@ export class AI {
       if (!t.done || t.up || t.lvl >= P.turretLv) continue;
       const L = TURRET_LV[t.type][t.lvl];
       if (L.lab && !s.hasBuilding(this.team, 'laboratorio')) continue;
-      if (T.money >= L.cost + 150) s.cmd(this.team, { c: 'upgrade', bid: t.id });
+      if (T.money >= L.cost + 150) {
+        const w = tribeOf(this.tribe).turUp || Object.keys(TURRET_UP[t.type]),
+          ok = w.filter((k) => TURRET_UP[t.type][k]);
+        s.cmd(this.team, { c: 'upgrade', bid: t.id, key: ok[Math.floor(this.rng() * ok.length)] || 'gittata' });
+      }
       return;
     }
   }
@@ -521,10 +572,10 @@ export class AI {
       return { ch, wp };
     }
     const chOk = CH_KEYS.filter((c) => s.designAllowed(this.team, c, 'mitra'));
-    const wpOk = WP_KEYS.filter((w) => s.designAllowed(this.team, 'leggero', w));
+    const wpOk = WP_KEYS.filter((w) => !WEAPONS[w].tech || s.teams[this.team].tech[WEAPONS[w].tech]);
     const TR = tribeOf(this.tribe),
       cw = (c) => (TR.ch && TR.ch[c]) || 1,
-      gw = (w) => ((TR.wp && TR.wp[w]) || 1) * (P.longGun && (w === 'missili' || w === 'cannone') ? 1.6 : 1);
+      gw = (w) => ((TR.wp && TR.wp[w]) || 1) * (P.longGun && (w === 'missili' || w === 'cannone') ? 1.6 : 1) * (1 + s.mods(this.team, w).filter((k) => RESEARCH[k].g === w).length);
     const aw = [0.3, 0.3, 0.3, 0.35, 0],
       ww = { mitra: 0.25, laser: 0.25, cannone: 0.25, missili: 0.25, lame: 0.1 };
     let nSeen = 0;
@@ -533,7 +584,7 @@ export class AI {
         aw[1] += 0.3;
         continue;
       }
-      const c = designCost(e.ch, e.wp) / 100;
+      const c = (e.c || designCost(e.ch, e.wp)) / 100;
       aw[CHASSIS[e.ch].armor] += c;
       ww[e.wp] += c;
       nSeen++;
@@ -603,22 +654,24 @@ export class AI {
     for (const f of this.mine('fabbrica')) {
       if (f.queue.length >= (this.P.multi && T.money > 600 ? 2 : 1)) continue;
       if (!f.queue.length && s.time - (this.prodT[f.id] || -99) < this.P.prodGap) continue;
-      if (s.capUsed(this.team) >= this.P.armyMax) return;
+      if (s.capUsed(this.team) >= this.armyCap()) return;
       // chi punta sul volo non spende tutto in mech a terra prima di averlo
-      if (this.wantAir() && tribeOf(this.tribe).air && s.time < 330 && s.mechCount(this.team) >= 4) return;
+      if (this.wantAir() && s.time < 330 && s.mechCount(this.team) >= 4) return;
       if (!this.nextDesign) this.nextDesign = this.chooseDesign();
+      // scelto prima che il telaio cambiasse: si ripensa
+      if (!s.designAllowed(this.team, this.nextDesign.ch, this.nextDesign.wp)) this.nextDesign = this.chooseDesign();
       const d = this.nextDesign,
-        cost = designCost(d.ch, d.wp);
+        cost = s.designOf(this.team, d.ch, d.wp).cost;
       if (T.money - this.reserve < cost) return;
       if (s.cmd(this.team, { c: 'produce', ch: d.ch, wp: d.wp, bid: f.id }).ok) {
         this.nextDesign = null;
-        this.prodT[f.id] = s.time + designCost(d.ch, d.wp) / 14 + 3; // quando sarà pronto
+        this.prodT[f.id] = s.time + cost / 14 + 3; // quando sarà pronto
       }
     }
   }
 
   strengthOf(u) {
-    return designCost(u.ch, u.wp) * (0.4 + (0.6 * u.hp) / u.maxHp);
+    return costOf(u) * (0.4 + (0.6 * u.hp) / u.maxHp);
   }
 
   scouting(mechs) {
@@ -675,7 +728,7 @@ export class AI {
     const ids = [];
     for (const u of army) {
       if (u.order.type === 'attack' && u.order.tid === best.id) continue;
-      if (Math.hypot(u.x - best.x, u.y - best.y) <= WEAPONS[u.wp].range + (best.kind === 'mech' ? 1 : 7)) ids.push(u.id);
+      if (Math.hypot(u.x - best.x, u.y - best.y) <= weaponOf(u).range + (best.kind === 'mech' ? 1 : 7)) ids.push(u.id);
     }
     if (ids.length) {
       this.lastFocusT = now;
@@ -809,13 +862,13 @@ export class AI {
         if (P.smart && !this.allIn && !P.mass) {
           let est = P.airRaid ? 0 : 250,
             mine = 0;
-          for (const e of this.seen.values()) if (e.kind === 'mech' && !P.airRaid) est += designCost(e.ch, e.wp) * 0.7;
+          for (const e of this.seen.values()) if (e.kind === 'mech' && !P.airRaid) est += (e.c || designCost(e.ch, e.wp)) * 0.7;
           const t = this.pickTarget(cx, cy);
           if (t) est += t.def;
           for (const u of army) mine += this.strengthOf(u);
           strongEnough = mine >= est * P.smart || this.allInOnce;
         }
-        const full = s.capUsed(team) >= Math.min(CAP, P.armyMax) - 1;
+        const full = s.capUsed(team) >= this.armyCap() - 1;
         const need = this.tiny ? P.tinyWave : this.wave;
         const enough = ready >= need || full || (this.allIn && ready >= Math.min(2, army.length));
         if (!this.hold && now >= this.nextAttackT && strongEnough && enough) {
@@ -942,7 +995,7 @@ export class AI {
         else if (o.type === 'centro' && d < 7) def += 180;
       }
       for (const e of this.seen.values())
-        if (e.kind === 'mech' && Math.hypot(e.x - k.x, e.y - k.y) < 11) def += designCost(e.ch, e.wp);
+        if (e.kind === 'mech' && Math.hypot(e.x - k.x, e.y - k.y) < 11) def += (e.c || designCost(e.ch, e.wp));
       const far = Math.hypot(k.x - cx, k.y - cy);
       let v = P.smart ? VAL[k.type] - def / 900 - (far / N) * 0.7 : -far;
       if (P.mass && k.type === 'centro') v += 9;
