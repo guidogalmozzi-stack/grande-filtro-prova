@@ -75,9 +75,9 @@ export const STEPS = [
   {
     text: (c) =>
       mine(c, 'fabbrica').length
-        ? 'La fabbrica è pronta. In basso ci sono i tuoi mech: <b>toccane uno</b> per costruirlo.'
+        ? 'La fabbrica è pronta. In basso c’è il tuo mech: <b>toccalo</b> per costruirne uno.'
         : 'La fabbrica è in costruzione. Intanto guardati attorno: il pulsante <b>Base</b> ti riporta a casa.',
-    btn: (c) => (mine(c, 'fabbrica').length ? '.pbtn[data-k*=":"]' : null),
+    btn: (c) => (mine(c, 'fabbrica').length ? '.pbtn[data-k=mech]' : null),
     done: (c) => c.sim.teams[c.ME].stats.built > 0 || c.sim.capUsed(c.ME) > mechs(c).length,
   },
   {
@@ -103,7 +103,7 @@ export const STEPS = [
       mechs(c).length +
       '). Il contatore in alto dice quanti ne hai su 20.' +
       (c.api.prodHidden() ? ' Chiudi il riquadro con la <b>X</b> per rivedere i pulsanti.' : ''),
-    btn: (c) => (c.api.prodHidden() ? '#selinfo .close' : '.pbtn[data-k*=":"]'),
+    btn: (c) => (c.api.prodHidden() ? '#selinfo .close' : '.pbtn[data-k=mech]'),
     done: (c) => mechs(c).length >= 3,
   },
   {
@@ -136,7 +136,7 @@ export const STEPS = [
     },
   ),
   {
-    text: 'Toccando la torretta puoi <b>potenziarla</b>: più danni, più gittata, più corazza. Il <b>laboratorio</b> sblocca telaio pesante, missili e torretta di livello 3.',
+    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e base. Il tempo si ferma.',
     enter: (c) => c.api.releaseIn(25),
     ok: true,
     done: () => false,

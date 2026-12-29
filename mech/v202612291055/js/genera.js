@@ -5,6 +5,7 @@
 // cobalto cambiano a ogni partita (seme della partita), ma con una regola: tutte le squadre hanno a disposizione,
 // contando quanto è lunga la strada per arrivarci, più o meno la stessa ricchezza.
 
+const RICH = 1.4;
 const ROCK = 1,
   WOOD = 2,
   WATER = 3,
@@ -335,7 +336,8 @@ function putField(m, N, p, rx, ry, rot, total) {
       if (a * a + b * b > 1 || m.rock[i] || m.crystal[i]) continue;
       f.cells.push(i);
     }
-  const per = Math.max(10, Math.round(total / f.cells.length / 10) * 10);
+  // RICH: con l'albero dei potenziamenti le partite costano di più e il cobalto deve bastare
+  const per = Math.max(10, Math.round((total * RICH) / f.cells.length / 10) * 10);
   for (const i of f.cells) {
     m.crystal[i] = per;
     m.fieldOf[i] = id;

@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612290612/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612291055/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612290612/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612291055/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612290612/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612291055/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612290612/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612291055/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612290612/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612291055/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -298,105 +298,39 @@
   #end .row { display: flex; gap: 8px; justify-content: center; }
   #end .row .btn { min-width: 140px; font-size: 19px; }
 
-  /* ---- officina */
-  #design { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    padding: 6px calc(8px + var(--sr)) calc(6px + var(--sb)) calc(8px + var(--sl)); box-sizing: border-box;
-    background: rgba(6, 12, 18, 0.45); }
-  #dpanel { width: min(740px, 100%); height: min(352px, 100%); display: flex; overflow: hidden; background: none; }
-  #dprev { width: 178px; flex: none; position: relative; border-right: 1.5px solid var(--line); }
-  #dprev .name { position: absolute; left: 0; right: 0; top: 9px; text-align: center; font: 700 20px/1 var(--title);
-    text-shadow: 0 1px 3px #000; }
-  #dprev .cost { position: absolute; left: 0; right: 0; bottom: 9px; display: flex; justify-content: center; align-items: center;
-    font: 700 19px/1 var(--title); color: var(--ore); text-shadow: 0 1px 3px #000; }
-  #dbody { flex: 1; min-width: 0; padding: 8px 12px 9px; display: flex; flex-direction: column;
-    background: rgba(13, 22, 33, 0.97); }
-  #dhead { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
-  #dhead h2 { flex: 1; font-size: 22px; text-align: left; }
-  #dhead .btn { height: 36px; min-width: 36px; padding: 0 10px; font-size: 15.5px; }
-  .lab { font: 600 14px/1 var(--title); color: var(--dim); margin: 2px 0 4px; }
-  .opts { display: flex; gap: 6px; margin-bottom: 5px; }
-  .opt { flex: 1 1 0; min-width: 0; height: 41px; flex-direction: column; gap: 4px; padding: 0 2px; }
-  .opt b { font: 700 16.5px/1 var(--title); }
-  .opt span { font: 500 11px/1 var(--text); color: var(--dim); display: flex; align-items: center; white-space: nowrap; }
-  .opt span .gem { width: 9px; height: 8px; margin: 0 4px 0 0; }
-  .opt.on span { color: #eaf5ff; }
-  .opt.locked b, .opt.locked span { opacity: 0.6; }
-  .opt.locked svg.i { width: 12px; height: 12px; margin-right: 3px; }
-  #dinfo { display: flex; gap: 12px; flex: 1; min-height: 0; overflow: hidden; }
-  #dinfo > div { flex: 1 1 0; min-width: 0; }
-  #drole { font: 400 12px/1.35 var(--text); color: #d6e4f0; margin-bottom: 4px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; font: 500 11.5px/1 var(--text);
-    color: var(--dim); }
-  .chips > span { flex: none; width: 46px; }
-  .chip { padding: 0 7px; height: 20px; border-radius: 10px; font: 600 13px/19px var(--title); border: 1.5px solid;
-    box-sizing: border-box; }
-  .chip.good { color: #b9f7cd; border-color: rgba(95, 227, 138, 0.7); background: rgba(31, 148, 80, 0.3); }
-  .chip.bad { color: #ffc4b8; border-color: rgba(255, 106, 82, 0.65); background: rgba(140, 46, 32, 0.3); }
-  #dbars .stat { grid-template-columns: 52px 1fr 26px; margin-top: 6px; }
-  #dbars .stat i b { background: var(--gold); }
-  #dfoot { margin-top: 6px; display: flex; gap: 8px; align-items: center; }
-  #dfoot .lock { flex: 1; font: 500 12px/1.3 var(--text); color: #ffab9b; }
-  #dfoot .btn { height: 44px; }
-  #dBuild { min-width: 190px; font-size: 20px; }
-  /* tabella di confronto */
-  #dcomp { flex: 1; min-height: 0; overflow: hidden; }
-  #dcomp table { width: 100%; border-collapse: collapse; }
-  #dcomp th { font: 600 12.5px/1 var(--title); color: var(--dim); text-align: left; padding: 2px 4px 4px; }
-  #dcomp td { padding: 1.5px 4px; font: 500 11.5px/1.15 var(--text); border-top: 1px solid rgba(140, 198, 255, 0.16);
-    vertical-align: middle; white-space: nowrap; }
-  #dcomp td:first-child { font: 700 15.5px/1 var(--title); }
-  #dcomp td.use { white-space: normal; color: #d6e4f0; font-weight: 400; }
-  #dcomp .chip { display: inline-block; margin: 0 2px 0 0; height: 17px; line-height: 15px; font-size: 12px; padding: 0 6px; }
-  #dcomp .mini { display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.13);
-    position: relative; overflow: hidden; vertical-align: middle; }
-  #dcomp .mini b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); border-radius: 3px; }
-  #dcomp .sep td { border: none; padding-top: 5px; font: 600 12.5px/1 var(--title); color: var(--dim); }
-
-  /* ---- albero dei potenziamenti */
+  /* ---- i due alberi dei potenziamenti */
   #tree { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     padding: 6px calc(8px + var(--sr)) calc(6px + var(--sb)) calc(8px + var(--sl)); box-sizing: border-box;
     background: rgba(6, 12, 18, 0.45); }
-  #tpanel { width: min(740px, 100%); height: min(366px, 100%); box-sizing: border-box; padding: 8px 12px 9px; display: flex;
-    flex-direction: column; background: rgba(13, 22, 33, 0.97); }
-  #thead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-  #thead h2 { font-size: 22px; white-space: nowrap; }
-  #tNote { flex: 1; font: 400 12px/1.25 var(--text); color: var(--dim); }
-  #tClose { height: 36px; min-width: 36px; padding: 0 8px; }
-  #tmid { flex: 1; min-height: 0; display: flex; gap: 12px; }
-  #tTabs { width: 104px; flex: none; display: flex; flex-direction: column; gap: 5px; }
-  #tTabs .btn { flex: 1; height: auto; min-height: 0; padding: 0 9px; font-size: 16px; justify-content: space-between; }
-  #tTabs i { display: flex; gap: 3px; }
-  #tTabs u { width: 6px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); }
-  #tTabs u.ok { background: var(--green); }
-  #tGraph { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-  .trow { display: flex; gap: 8px; }
-  .tjoin { display: flex; height: 9px; }
-  .tjoin i { flex: 1; position: relative; }
-  .tjoin i::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(140, 198, 255, 0.4); }
-  .tcard { position: relative; flex: 1 1 0; min-width: 0; box-sizing: border-box; padding: 7px 9px 8px; border-radius: 9px; overflow: hidden;
-    border: 1.5px solid var(--line); background: rgba(40, 66, 92, 0.5); display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; }
-  .tcard b { font: 700 16.5px/1 var(--title); white-space: nowrap; }
-  .tcard em { font: 700 15px/1 var(--title); color: var(--ore); display: flex; align-items: center; }
-  .tcard em svg.i { width: 14px; height: 14px; margin-right: 3px; color: var(--txt); }
-  .tcard span { grid-column: 1 / 3; font: 400 11.5px/1.2 var(--text); color: #c6d6e4; white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; }
-  .tcard.done { border-color: var(--green); background: rgba(31, 148, 80, 0.28); }
-  .tcard.done em svg.i { color: var(--green); }
-  .tcard.run { border-color: var(--gold); }
-  .tcard.closed { opacity: 0.38; }
-  .tcard.wait { opacity: 0.7; }
-  .tcard.on { box-shadow: 0 0 0 2px #eaf5ff; opacity: 1; }
-  .tcard .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; }
-  .tcard .bar i { display: block; height: 100%; width: 0; background: var(--gold); }
-  #tfoot { margin-top: 7px; display: flex; gap: 12px; align-items: center; min-height: 56px; }
-  #tInfo { flex: 1; min-width: 0; }
-  #tInfo b { font: 700 16.5px/1 var(--title); }
-  #tInfo p { margin: 3px 0 0; font: 400 12px/1.25 var(--text); }
-  #tInfo p::before { display: inline-block; width: 13px; font-weight: 700; }
+  #tpanel { width: min(780px, 100%); height: min(420px, 100%); box-sizing: border-box; display: flex; overflow: hidden;
+    background: rgba(13, 22, 33, 0.97); }
+  #tGraph { flex: 1; min-width: 0; margin: 6px 0 6px 6px; }
+  #tGraph svg { display: block; }
+  .tn { cursor: pointer; }
+  .tn text { font: 700 13px/1 var(--title); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .tn.closed .in { opacity: 0.42; }
+  #tside { width: 252px; flex: none; box-sizing: border-box; padding: 9px 11px 9px 8px; display: flex; flex-direction: column; }
+  #thead { display: flex; gap: 6px; }
+  #tTabs { flex: 1; display: flex; gap: 4px; }
+  #tTabs .btn { flex: 1; height: 38px; font-size: 18px; padding: 0; }
+  #tClose { height: 38px; min-width: 38px; padding: 0 8px; }
+  #tInfo { margin-top: 9px; flex: 1; min-height: 0; }
+  #tInfo b { font: 700 20px/1 var(--title); }
+  #tInfo p { margin: 4px 0 0; font: 400 12.5px/1.22 var(--text); padding-left: 13px; position: relative; }
+  #tInfo p::before { position: absolute; left: 0; font-weight: 700; }
   #tInfo .pro { color: #b9f7cd; }
   #tInfo .pro::before { content: "+"; }
   #tInfo .con { color: #ffc4b8; }
   #tInfo .con::before { content: "−"; }
+  #tBars .stat { grid-template-columns: 52px 1fr 34px; margin-top: 4px; }
+  #tBars .stat i b { background: var(--gold); }
+  #tPrice { margin: 6px 0 5px; font: 700 15px/1 var(--title); display: flex; align-items: center; }
+  #tPrice .gem, #tPrice svg { margin-left: 6px; }
+  #tPrice em { font-style: normal; color: var(--dim); margin-left: 5px; }
+  #tBuy { height: 42px; font-size: 18px; flex: none; }
+  #tNow { margin-top: 7px; display: flex; gap: 8px; align-items: center; font: 400 11.5px/1.2 var(--text); color: #c6d6e4; min-height: 42px; }
+  #tNow img { width: 42px; height: 42px; flex: none; }
+  #tNow b { display: block; font: 700 13.5px/1.1 var(--title); color: var(--txt); }
   #tBuy { height: 46px; min-width: 180px; font-size: 18px; }
   #selinfo .btn.pick { flex-direction: column; gap: 3px; padding: 0 2px; font-size: 14px; }
   #selinfo .btn.pick small { font: 500 11px/1 var(--text); color: #fff3d0; }
@@ -506,28 +440,12 @@
 
   <div id="tree" class="hidden">
     <div id="tpanel" class="panel">
-      <div id="thead"><h2>Potenziamenti</h2><div id="tNote"></div><div class="btn icon" id="tClose" aria-label="Chiudi"><svg class="i"><use href="#i-x"/></svg></div></div>
-      <div id="tmid"><div id="tTabs"></div><div id="tGraph"></div></div>
-      <div id="tfoot"><div id="tInfo"></div><div class="btn gold" id="tBuy"></div></div>
-    </div>
-  </div>
-  <div id="design" class="hidden">
-    <div id="dpanel" class="panel">
-      <div id="dprev"><div class="name" id="dName"></div><div class="cost" id="dCost"></div></div>
-      <div id="dbody">
-        <div id="dhead">
-          <h2 id="dTitle">Officina</h2>
-          <div class="btn" id="dTree"><svg class="i"><use href="#i-lab"/></svg>Albero</div>
-          <div class="btn" id="dInfo"><svg class="i"><use href="#i-info"/></svg><span id="dInfoTxt">Confronta</span></div>
-          <div class="btn icon" id="dClose" aria-label="Chiudi"><svg class="i"><use href="#i-x"/></svg></div>
-        </div>
-        <div id="dmain">
-          <div class="lab">Telaio</div><div class="opts" id="dCh"></div>
-          <div class="lab">Arma</div><div class="opts" id="dWp"></div>
-          <div id="dinfo"><div><div id="drole"></div><div id="dchips"></div></div><div id="dbars"></div></div>
-        </div>
-        <div id="dcomp" class="hidden"></div>
-        <div id="dfoot"><div class="lock" id="dLock"></div><div class="btn gold hidden" id="dLab"><svg class="i"><use href="#i-lab"/></svg>Costruisci il laboratorio</div><div class="btn green" id="dBuild">Costruisci</div></div>
+      <div id="tGraph"></div>
+      <div id="tside">
+        <div id="thead"><div id="tTabs"><div class="btn" data-b="a">Arma</div><div class="btn" data-b="v">Base</div></div><div class="btn icon" id="tClose" aria-label="Chiudi"><svg class="i"><use href="#i-x"/></svg></div></div>
+        <div id="tInfo"></div><div id="tBars"></div><div id="tPrice"></div>
+        <div class="btn gold" id="tBuy"></div>
+        <div id="tNow"></div>
       </div>
     </div>
   </div>
@@ -597,10 +515,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612290612/js/main.js"></script>
+<script type="module" src="v202612291055/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612290612";
+  const mine = "202612291055";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

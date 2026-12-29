@@ -12,6 +12,7 @@ export function setTeamColor(t, hex) {
 }
 export const WEAPON_COLORS = {
   mitra: 0xffd36b,
+  supermitra: 0xffe24a,
   laser: 0xff58e6,
   cannone: 0xffa040,
   missili: 0xffb060,
@@ -96,10 +97,13 @@ export class GB {
 }
 
 // ---------------------------------------------------------------- mech
+// wh: ruote [x, z, raggio] da un solo lato (l'altro è speculare)
 export const MECH_DIM = {
-  leggero: { s: 0.86, hipY: 0.5, legZ: 0.21, wz: 0.3, wy: 0.26, muzzle: 0.55, h: 1.15 },
-  medio: { s: 1.0, hipY: 0.6, legZ: 0.27, wz: 0.43, wy: 0.3, muzzle: 0.68, h: 1.4 },
-  pesante: { s: 1.22, hipY: 0.72, legZ: 0.36, wz: 0.6, wy: 0.36, muzzle: 0.85, h: 1.75 },
+  leggero: { s: 0.86, hipY: 0.34, legZ: 0.3, wz: 0.3, wy: 0.26, muzzle: 0.55, h: 1.0, wh: [[0.3, 0.34, 0.18], [-0.3, 0.34, 0.18]] },
+  corsa: { s: 0.86, hipY: 0.28, legZ: 0.36, wz: 0.3, wy: 0.2, muzzle: 0.55, h: 0.85, wh: [[0.46, 0.36, 0.2], [-0.4, 0.4, 0.24]] },
+  medio: { s: 1.0, hipY: 0.44, legZ: 0.44, wz: 0.43, wy: 0.3, muzzle: 0.68, h: 1.25, wh: [[0.48, 0.45, 0.22], [0, 0.47, 0.22], [-0.48, 0.45, 0.22]] },
+  pesante: { s: 1.22, hipY: 0.5, legZ: 0.55, wz: 0.6, wy: 0.36, muzzle: 0.85, h: 1.55 },
+  zampe: { s: 1.0, hipY: 0.52, legZ: 0.5, wz: 0.38, wy: 0.26, muzzle: 0.62, h: 1.3, legs: true },
   volante: { s: 0.9, hipY: 0.42, legZ: 0.24, wz: 0.34, wy: 0.24, muzzle: 0.6, h: 1.1 },
 };
 export const LEG_L1 = 0.36,
@@ -114,11 +118,11 @@ export function legGeometries() {
   shin.tbox(0.17, LEG_L2, 0.18, 0.75, 0.85, { p: [0, -LEG_L2 / 2, 0], r: [0, 0, Math.PI], c: DARK });
   shin.box(0.05, LEG_L2 * 0.6, 0.14, { p: [-0.08, -LEG_L2 * 0.5, 0], c: STEEL });
   shin.cyl(0.1, 0.1, 0.22, 8, { p: [0, 0, 0], r: [Math.PI / 2, 0, 0], c: BLACK });
-  const foot = new GB();
-  foot.tbox(0.46, 0.1, 0.3, 0.8, 0.8, { p: [0.06, 0.05, 0], c: LIGHT });
-  foot.box(0.14, 0.06, 0.3, { p: [0.24, 0.035, 0], c: DARK });
-  foot.cyl(0.08, 0.1, 0.1, 6, { p: [0, 0.12, 0], c: DARK });
-  return { thigh: thigh.build(), shin: shin.build(), foot: foot.build() };
+  const wheel = new GB(); // raggio 1, larghezza 0,8
+  wheel.cyl(1, 1, 0.8, 12, { p: [0, 0, 0], r: [Math.PI / 2, 0, 0], c: BLACK });
+  wheel.cyl(0.6, 0.6, 0.88, 8, { p: [0, 0, 0], r: [Math.PI / 2, 0, 0], c: LIGHT });
+  for (const a of [0, Math.PI / 2]) wheel.box(1.1, 0.22, 0.94, { p: [0, 0, 0], r: [0, 0, a], c: DARK });
+  return { thigh: thigh.build(), shin: shin.build(), wheel: wheel.build() };
 }
 
 export function mechHip(ch) {
@@ -142,9 +146,38 @@ export function mechHip(ch) {
     for (const z of [-1, 1]) g.box(0.4, 0.04, 0.04, { p: [0, -0.2, z * 0.18], c: DARK });
     return g.build();
   }
-  g.tbox(0.34 * s, 0.2 * s, d.legZ * 2 - 0.12, 0.8, 0.9, { p: [0, 0, 0], c: DARK });
-  g.cyl(0.13 * s, 0.16 * s, 0.1 * s, 8, { p: [0, 0.12 * s, 0], c: STEEL });
-  g.box(0.12 * s, 0.14 * s, d.legZ * 2 + 0.1, { p: [0, -0.01, 0], c: BLACK });
+  // sotto il busto: telaio delle ruote, cingoli oppure corpo delle zampe (origine all'altezza hipY)
+  if (ch === 'pesante') {
+    g.tbox(1.0, 0.3, 0.66, 0.9, 0.9, { p: [0, -0.06, 0], c: LIGHT });
+    for (const z of [-1, 1]) {
+      const zz = z * 0.52;
+      g.box(1.02, 0.4, 0.3, { p: [0, -0.24, zz], c: BLACK });
+      for (const x of [-0.5, 0.5]) g.cyl(0.2, 0.2, 0.3, 10, { p: [x, -0.24, zz], r: [Math.PI / 2, 0, 0], c: BLACK });
+      for (const x of [-0.42, -0.14, 0.14, 0.42]) g.cyl(0.12, 0.12, 0.33, 8, { p: [x, -0.28, zz], r: [Math.PI / 2, 0, 0], c: GREY });
+      for (let i = 0; i < 6; i++) g.box(0.07, 0.43, 0.31, { p: [-0.5 + i * 0.2, -0.24, zz], c: DARK });
+      g.box(1.1, 0.07, 0.36, { p: [0, 0.01, zz], team: 1 });
+    }
+  } else if (d.legs) {
+    g.cyl(0.3, 0.36, 0.18, 8, { p: [0, 0, 0], c: LIGHT });
+    g.cyl(0.38, 0.38, 0.06, 8, { p: [0, -0.03, 0], team: 1 });
+    g.cyl(0.16, 0.24, 0.12, 8, { p: [0, -0.13, 0], c: DARK });
+  } else {
+    const [fx, fz] = d.wh[0],
+      L = fx - d.wh[d.wh.length - 1][0];
+    if (ch === 'corsa') {
+      // muso basso e affilato, alettone dietro
+      g.tbox(1.15, 0.14, 0.42, 0.7, 0.8, { p: [0.05, 0, 0], c: LIGHT });
+      g.tbox(0.34, 0.1, 0.5, 0.4, 0.7, { p: [0.6, -0.05, 0], team: 1 });
+      g.box(0.14, 0.04, 0.72, { p: [-0.62, 0.28, 0], team: 1 });
+      for (const z of [-0.26, 0.26]) g.box(0.06, 0.24, 0.05, { p: [-0.6, 0.15, z], c: DARK });
+    } else {
+      g.tbox(L + 0.42, 0.2 * s, fz * 1.5, 0.9, 0.9, { p: [0, -0.02, 0], c: LIGHT });
+      g.box(L + 0.5, 0.05, fz * 1.56, { p: [0, 0.08 * s, 0], team: 1 });
+      g.box(0.1, 0.12, fz * 1.3, { p: [L / 2 + 0.24, -0.04, 0], c: DARK });
+    }
+    for (const [x, z, r] of d.wh) g.box(0.08, 0.07, z * 2, { p: [x, r - d.hipY, 0], c: DARK });
+  }
+  g.cyl(0.13 * s, 0.17 * s, 0.1 * s, 8, { p: [0, 0.12 * s, 0], c: STEEL });
   return g.build();
 }
 
@@ -162,6 +195,13 @@ function addWeapon(g, wp, d) {
       for (const o of [-1, 1])
         g.tube(0.032 * s, 0.4 * s, 6, { p: [0.36 * s, y + o * 0.05 * s, z], c: BLACK });
       g.box(0.05 * s, 0.17 * s, 0.1 * s, { p: [0.5 * s, y, z], c: DARK });
+    } else if (wp === 'supermitra') {
+      // tre canne rotanti per braccio
+      g.box(0.36 * s, 0.26 * s, 0.22 * s, { p: [-0.02, y, z], c: YELLOW });
+      g.box(0.14 * s, 0.28 * s, 0.24 * s, { p: [-0.12 * s, y, z], c: DARK });
+      for (let i = 0; i < 3; i++)
+        g.tube(0.035 * s, 0.5 * s, 6, { p: [0.4 * s, y + Math.sin(i * 2.09) * 0.065 * s, z + Math.cos(i * 2.09) * 0.065 * s], c: BLACK });
+      for (const k of [0.3, 0.58]) g.tube(0.11 * s, 0.05 * s, 8, { p: [k * s, y, z], c: STEEL });
     } else if (wp === 'laser') {
       g.tbox(0.3 * s, 0.2 * s, 0.18 * s, 0.8, 0.8, { p: [0, y, z], c: WHITE });
       g.tube(0.05 * s, 0.46 * s, 8, { p: [0.36 * s, y, z], c: LIGHT });
@@ -222,14 +262,14 @@ export function mechUpper(ch, wp) {
     g.box(0.26, 0.05, 0.26, { p: [-0.02, 0.35, 0], team: 1 });
     g.box(0.24, 0.14, 0.3, { p: [-0.32, 0.2, 0], c: DARK });
     g.tbox(0.18, 0.26, 0.04, 0.5, 1, { p: [-0.38, 0.4, 0], team: 1 });
-  } else if (ch === 'leggero') {
+  } else if (ch === 'leggero' || ch === 'corsa') {
     g.tbox(0.56, 0.34, 0.44, 0.72, 0.8, { p: [0.02, 0.24, 0], c: WHITE }, 0.04);
     g.box(0.3, 0.06, 0.3, { p: [0, 0.44, 0], team: 1 });
     g.box(0.06, 0.13, 0.3, { p: [0.29, 0.27, 0], team: 1, glow: 1 });
     g.box(0.2, 0.22, 0.36, { p: [-0.3, 0.22, 0], c: DARK });
     g.box(0.14, 0.05, 0.46, { p: [0.05, 0.1, 0], c: GREY });
     g.cyl(0.012, 0.012, 0.34, 4, { p: [-0.25, 0.55, 0.12], c: BLACK });
-  } else if (ch === 'medio') {
+  } else if (ch === 'medio' || ch === 'zampe') {
     g.tbox(0.68, 0.42, 0.62, 0.76, 0.82, { p: [0, 0.3, 0], c: WHITE }, 0.05);
     g.box(0.36, 0.08, 0.44, { p: [0.0, 0.55, 0], team: 1 });
     g.box(0.07, 0.15, 0.4, { p: [0.36, 0.34, 0], team: 1, glow: 1 });

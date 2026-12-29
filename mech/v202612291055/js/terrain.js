@@ -6,7 +6,7 @@ import { makeRng } from './sim.js';
 export const MARGIN = 6; // terreno in più attorno alla zona giocabile
 export const FLY = 3.4; // quota dei mech volanti
 const DECK = 0.14; // piano dei ponti
-const SEA_Y = -0.22; // pelo dell'acqua
+export const SEA_Y = -0.22; // pelo dell'acqua
 const BED = -0.8; // fondo
 
 // Altezze ai vertici delle celle: il terreno disegnato e gli oggetti che ci stanno sopra usano le stesse.

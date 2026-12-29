@@ -6,53 +6,31 @@ import {
   WEAPONS,
   BUILDINGS,
   B_KEYS,
-  CH_KEYS,
-  WP_KEYS,
   HARV,
   HARV_PER_REF,
   TURRET_LV,
-  RESEARCH,
+  gunOf,
+  turretStats,
   isTurret,
-  designCost,
 } from './sim.js';
+import { TURRET_UP, RESEARCH } from './albero.js';
+import { openTree, closeTree, renderTree } from './tree.js';
 import { WEAPON_COLORS } from './gfx.js';
 import { $, G, R, snd, ME, hooks, root, jump, ping, note, thumb, fmtTime, css, icon, GEM } from './app.js';
 
 // ---------------------------------------------------------------- testi
-export const WP_SHORT = { mitra: 'Mitra', laser: 'Laser', cannone: 'Cannone', missili: 'Missili', lame: 'Lame' };
-export const designName = (ch, wp) => CHASSIS[ch].name + ' ' + WP_SHORT[wp];
-const CLASSES = ['Leggeri', 'Medi', 'Pesanti', 'Edifici', 'Volanti'];
-const CH_ROLE = {
-  leggero: 'Veloce ed economico, poca corazza.',
-  medio: "Equilibrato: il cuore dell'esercito.",
-  pesante: 'Lento e molto corazzato.',
-  volante: 'Passa sopra rocce, acqua e dirupi. Caro e fragile.',
-};
-const CH_USE = {
-  leggero: 'Esplorare, inseguire',
-  medio: "Il grosso dell'esercito",
-  pesante: 'Prima linea, assedi',
-  volante: 'Aggirare, scoprire',
-};
-const WP_ROLE = {
-  mitra: 'Raffiche continue, gittata corta.',
-  laser: 'Colpo preciso, gittata media.',
-  cannone: 'Colpi lenti e potenti: giusto contro le torrette.',
-  missili: 'Gittata lunga: colpisce per primo.',
-  lame: 'Solo da vicino, ma devastanti. Chi le porta corre di più.',
-};
+export const designName = (ch, wp) => CHASSIS[ch].short + ' ' + WEAPONS[wp].name;
 const B_DESC = {
   raffineria: 'Riceve il cobalto, fa i raccoglitori.',
   fabbrica: 'Costruisce i mech.',
-  laboratorio: 'Sblocca pesanti, missili e il volo.',
+  laboratorio: 'Apre gli alberi di arma e base.',
   torretta: 'Difende la zona dove la metti.',
-  lanciamissili: 'Va lontano, debole da vicino.',
+  lanciamissili: 'Va lontano, ma spara piano.',
 };
-const CAP_TEXT =
+const capText = () =>
   '<b>Limite dei mech</b>Puoi avere al massimo ' +
   CAP +
-  ' mech da combattimento alla volta, ' +
-  'contando anche quelli in costruzione. I raccoglitori non contano. Il nemico ha lo stesso limite.';
+  ' mech da combattimento alla volta, contando anche quelli in costruzione. Vale per tutti, avversari compresi. I raccoglitori non contano.';
 
 const mine = (type) => G.sim.buildings.filter((b) => b.team === ME && b.type === type && b.done);
 const selected = () => {
@@ -88,6 +66,7 @@ export function updateHud() {
   for (const id of G.sel) if (!sim.byId.has(id)) G.sel.delete(id);
   if (G.flagMode && !sim.byId.has(G.flagMode)) G.flagMode = 0;
   updateFocus();
+  renderTree();
   updateProd();
   updateSel();
   updateBuildMenu();
@@ -133,27 +112,16 @@ function updateProd() {
     fabs = mine('fabbrica'),
     refs = mine('raffineria');
   const bar = $('prodbar');
-  const sig =
-    (fabs.length ? 'f' : '') + (refs.length ? 'r' : '') + G.designs.map((d) => d.ch + d.wp).join(',');
+  const m = sim.modelOf(ME),
+    D = sim.designNow(ME),
+    sig = (fabs.length ? 'f' : '') + (refs.length ? 'r' : '') + m.ch + m.wp + D.cost;
   if (sig !== prodSig) {
     prodSig = sig;
     let h = '';
     if (refs.length) h += card('harv', thumb('harv', ''), 'Raccoglitore', HARV.cost, '');
-    if (fabs.length) {
-      for (const d of G.designs) {
-        h += card(
-          d.ch + ':' + d.wp,
-          thumb('mech', d.ch, d.wp),
-          designName(d.ch, d.wp),
-          designCost(d.ch, d.wp),
-          css(WEAPON_COLORS[d.wp]),
-        );
-      }
-      h +=
-        '<div class="pbtn gold" id="newDesign" aria-label="Officina">' +
-        icon('plus') +
-        '<div class="name">Officina</div></div>';
-    }
+    // un solo modello di mech: quello scelto nei due alberi
+    if (fabs.length) h += card('mech', thumb('mech', m.ch, m.wp), designName(m.ch, m.wp), D.cost, css(WEAPON_COLORS[m.wp]));
+    h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="name">Potenzia</div></div>';
     bar.innerHTML = h;
   }
   // code e avanzamento
@@ -162,7 +130,7 @@ function updateProd() {
   for (const b of sim.buildings) {
     if (b.team !== ME) continue;
     b.queue.forEach((it, i) => {
-      const k = it.kind === 'harv' ? 'harv' : it.ch + ':' + it.wp;
+      const k = it.kind;
       q[k] = (q[k] || 0) + 1;
       if (i === 0) prog[k] = Math.max(prog[k] || 0, it.t / it.time);
     });
@@ -173,10 +141,7 @@ function updateProd() {
     if (!k) continue;
     let ok;
     if (k === 'harv') ok = T.money >= HARV.cost && sim.harvCount(ME) < refs.length * HARV_PER_REF;
-    else {
-      const [ch, wp] = k.split(':');
-      ok = T.money >= designCost(ch, wp) && !full && sim.designAllowed(ME, ch, wp);
-    }
+    else ok = T.money >= D.cost && !full;
     el.classList.toggle('off', !ok);
     if (k === 'harv') {
       // quanti se ne hanno sul massimo possibile: due per ogni raffineria
@@ -215,17 +180,16 @@ function queued(k) {
   let n = 0;
   for (const b of G.sim.buildings) {
     if (b.team !== ME) continue;
-    for (const it of b.queue) if ((it.kind === 'harv' ? 'harv' : it.ch + ':' + it.wp) === k) n++;
+    for (const it of b.queue) if (it.kind === k) n++;
   }
   return n;
 }
 export function produce(k) {
   const sim = G.sim,
     harv = k === 'harv';
-  const name = harv ? 'Raccoglitore' : designName(...k.split(':'));
-  const r = harv
-    ? sim.cmd(ME, { c: 'harvester' })
-    : sim.cmd(ME, { c: 'produce', ch: k.split(':')[0], wp: k.split(':')[1] });
+  const m = sim.modelOf(ME),
+    name = harv ? 'Raccoglitore' : designName(m.ch, m.wp);
+  const r = sim.cmd(ME, { c: harv ? 'harvester' : 'produce' });
   if (r.ok) {
     const n = queued(k);
     snd.play('click');
@@ -242,8 +206,9 @@ export function produce(k) {
 $('prodbar').addEventListener('click', (e) => {
   const el = e.target.closest('.pbtn');
   if (!el) return;
-  if (el.id === 'newDesign') {
-    openDesign();
+  if (el.id === 'treeBtn') {
+    snd.play('click');
+    openTree();
     return;
   }
   const k = el.dataset.k,
@@ -266,7 +231,7 @@ $('prodbar').addEventListener('click', (e) => {
 // ---------------------------------------------------------------- limite dei mech
 $('capBox').addEventListener('click', () => {
   const box = $('capInfo');
-  box.innerHTML = CAP_TEXT;
+  box.innerHTML = capText();
   box.classList.toggle('hidden');
   snd.play('click');
 });
@@ -305,49 +270,39 @@ function buildingPanel(b) {
     : 'In costruzione: ' + Math.floor(b.progress * 100) + '%';
   let sig = 'b' + b.id + b.done + b.repair + canFix + arm;
   if (isTurret(b.type) && b.done) {
-    const LV = TURRET_LV[b.type],
-      L = LV[b.lvl - 1],
-      nx = LV[b.lvl],
-      top = LV[LV.length - 1];
-    title = def.name + ' · liv. ' + b.lvl;
-    if (b.up)
-      sub = 'Potenziamento al livello ' + (b.lvl + 1) + ': ' + Math.floor((b.up.t / b.up.time) * 100) + '%';
+    const g = gunOf(b),
+      nx = TURRET_LV[b.type][b.lvl],
+      ups = TURRET_UP[b.type],
+      best = turretStats(b.type, ['gittata', 'gittata']).gun.range;
+    title = def.name + (b.lvl > 1 ? ' · liv. ' + b.lvl : '');
+    if (b.up) sub = ups[b.up.key].name + ': ' + Math.floor((b.up.t / b.up.time) * 100) + '%';
     body =
-      statRow('Danni', L.gun.dmg, top.gun.dmg, nx && nx.gun.dmg) +
-      statRow('Gittata', L.gun.range, top.gun.range, nx && nx.gun.range) +
-      statRow('Corazza', L.hp, top.hp, nx && nx.hp);
-    const needLab = nx && nx.lab && !sim.hasBuilding(ME, 'laboratorio');
-    if (needLab && !b.up) sub = 'Per il livello ' + (b.lvl + 1) + ' serve il laboratorio.';
-    const poor = nx && sim.teams[ME].money < nx.cost;
-    if (!nx) main = '<div class="btn off" data-a="max">Livello massimo</div>';
-    else if (b.up) main = '<div class="btn off" data-a="wait">' + icon('up') + 'In corso…</div>';
-    else if (needLab) main = '<div class="btn off" data-a="up">' + icon('lock') + 'Laboratorio</div>';
-    else
-      main =
-        '<div class="btn gold' +
-        (poor ? ' off' : '') +
-        '" data-a="up">' +
-        'Potenzia' +
-        GEM +
-        nx.cost +
+      statRow('Danni/s', Math.round(g.dmg / g.cd), b.type === 'torretta' ? 116 : 72) +
+      statRow('Gittata', g.range, best) +
+      statRow('Corazza', b.maxHp, b.type === 'torretta' ? 2290 : 700) +
+      (g.splash ? '<div class="sub">Danni ad area</div>' : '');
+    const needLab = nx && nx.lab && !sim.hasBuilding(ME, 'laboratorio'),
+      poor = nx && sim.teams[ME].money < nx.cost;
+    if (!b.up && !nx) sub += '<br>Potenziata al massimo.';
+    else if (!b.up && needLab) sub += '<br>Per potenziarla ancora serve il laboratorio.';
+    else if (!b.up) {
+      sub += '<br>Potenzia, a scelta:' + GEM + nx.cost;
+      body +=
+        '<div class="row">' +
+        Object.keys(ups)
+          .map((k) => '<div class="btn gold pick' + (poor ? ' off' : '') + '" data-a="up" data-k="' + k + '">' + ups[k].name + '<small>' + ups[k].short + '</small></div>')
+          .join('') +
         '</div>';
-    sig += 't' + b.lvl + !!b.up + needLab + poor;
+    }
+    sig += 't' + b.lvl + (b.up ? b.up.key : '') + needLab + poor;
   } else if (b.type === 'laboratorio') {
-    const has = sim.teams[ME].tech.volo,
-      poor = sim.teams[ME].money < RESEARCH.volo.cost;
-    body =
-      '<ul class="unl"><li>Telaio pesante e missili</li><li>Torre missilistica</li>' +
-      (has ? '<li>Telaio volante</li>' : '') +
-      '</ul>';
-    if (b.done && !has) sub = 'Puoi ricercare il telaio volante.';
-    if (b.res) sub = 'Ricerca del volo: ' + Math.floor((b.res.t / b.res.time) * 100) + '%';
-    if (b.done)
-      main = has
-        ? btn('workshop', 'mech', 'Officina', 'gold')
-        : b.res
-          ? btn('wait', 'up', 'In corso…', 'off')
-          : '<div class="btn gold' + (poor ? ' off' : '') + '" data-a="research">Ricerca' + GEM + RESEARCH.volo.cost + '</div>';
-    sig += 'r' + !!has + !!b.res + poor;
+    const tech = sim.teams[ME].tech,
+      done = Object.keys(tech);
+    if (b.res) sub = RESEARCH[b.res.key].name + ': ' + Math.floor((b.res.t / b.res.time) * 100) + '%';
+    else if (b.done) sub = done.length ? 'Libero: puoi scegliere ancora.' : 'Qui scegli l’arma e la base dei tuoi mech.';
+    if (done.length) body = '<ul class="unl">' + done.slice(-4).map((k) => '<li>' + RESEARCH[k].name + '</li>').join('') + '</ul>';
+    if (b.done) main = btn('tree', 'up', 'Alberi', 'gold');
+    sig += 'r' + done.length + !!b.res;
   } else if (b.type === 'fabbrica' && b.done) {
     main = btn('flag', 'flag', 'Bandiera', 'gold');
     if (G.sim.countBuildings(ME, 'fabbrica', true) > 1) {
@@ -467,10 +422,9 @@ $('selinfo').addEventListener('click', (e) => {
     if (a === 'flagown') G.flagMode = b.id;
     else note('Questa fabbrica segue la bandiera comune', { key: 'flag' });
   }
-  else if (a === 'workshop') openDesign();
-  else if (a === 'research' && b) startResearch(b);
+  else if (a === 'tree') openTree();
   else if (a === 'up' && b) {
-    const r = sim.cmd(ME, { c: 'upgrade', bid: b.id });
+    const r = sim.cmd(ME, { c: 'upgrade', bid: b.id, key: el.dataset.k });
     if (r.ok) {
       snd.play('upgrade');
       note('Potenziamento avviato', { key: 'up' });
@@ -499,17 +453,6 @@ $('selinfo').addEventListener('click', (e) => {
   }
   updateHud();
 });
-
-function startResearch(b) {
-  const r = G.sim.cmd(ME, { c: 'research', bid: b.id, key: 'volo' });
-  if (r.ok) {
-    snd.play('upgrade');
-    note('Ricerca del volo avviata', { key: 'up' });
-  } else {
-    note(r.reason || 'Non disponibile', { alert: true, key: 'up' });
-    snd.play('error');
-  }
-}
 
 // ---------------------------------------------------------------- menu degli edifici
 function renderBuildMenu() {
@@ -618,7 +561,7 @@ function nearestOk(type, x, y) {
 }
 export function startPlacing(type) {
   closeBuildMenu();
-  closeDesign();
+  closeTree();
   const s = BUILDINGS[type].size,
     c = R.screenToGround(G.W / 2, G.H * 0.45);
   computeMask(type);
@@ -698,229 +641,6 @@ $('placeNo').addEventListener('click', () => {
   updateHud();
 });
 
-// ---------------------------------------------------------------- officina: progetto dei mech
-let compare = false;
-export function openDesign() {
-  G.designOpen = true;
-  compare = false;
-  R.pvSpin = 4.1;
-  closeBuildMenu();
-  $('design').classList.remove('hidden');
-  snd.play('click');
-  renderDesign();
-  placePreview();
-  updateHud();
-}
-export function closeDesign() {
-  if (!G.designOpen) return;
-  G.designOpen = false;
-  $('design').classList.add('hidden');
-  R.setPreview(null);
-}
-// il mech in 3D viene disegnato dentro il riquadro di sinistra dell'officina
-export function placePreview() {
-  const el = $('dprev');
-  let x = 0,
-    y = 0,
-    n = el;
-  while (n && n !== root) {
-    x += n.offsetLeft;
-    y += n.offsetTop;
-    n = n.offsetParent;
-  }
-  if (!el.offsetWidth) {
-    R.setPreview(null);
-    return;
-  } // riquadro nascosto (confronto su schermi stretti)
-  R.setPreview({ x: x + 3, y: y + 3, w: el.offsetWidth - 4, h: el.offsetHeight - 6 }, G.cur.ch, G.cur.wp);
-}
-const strong = (m) => m.map((v, i) => (v >= 1.2 ? CLASSES[i] : '')).filter(Boolean);
-const weak = (m) => m.map((v, i) => (v <= 0.75 ? CLASSES[i] : '')).filter(Boolean);
-const chips = (list, cls) => list.map((n) => '<span class="chip ' + cls + '">' + n + '</span>').join('');
-const dps = (w) => w.dmg / w.cd;
-const bar = (label, v, max, text) =>
-  '<div class="stat">' +
-  label +
-  '<i><b style="width:' +
-  Math.round((v / max) * 100) +
-  '%"></b></i><span>' +
-  text +
-  '</span></div>';
-const mini = (v, max) =>
-  '<span class="mini"><b style="width:' + Math.round((v / max) * 100) + '%"></b></span>';
-function option(k, def, on, lock, sub) {
-  return (
-    '<div class="btn opt' +
-    (on ? ' on' : '') +
-    (lock ? ' locked' : '') +
-    '" data-k="' +
-    k +
-    '"><b>' +
-    def.name +
-    '</b>' +
-    '<span>' +
-    (lock ? icon('lock') + (lock === true ? 'Laboratorio' : lock) : sub) +
-    '</span></div>'
-  );
-}
-function renderDesign() {
-  const sim = G.sim,
-    cur = G.cur,
-    lab = sim.hasBuilding(ME, 'laboratorio'),
-    chLock = (k) => (CHASSIS[k].lab && !lab) || (CHASSIS[k].tech && !sim.teams[ME].tech[CHASSIS[k].tech] && 'Ricerca');
-  const C = CHASSIS[cur.ch],
-    W = WEAPONS[cur.wp];
-  $('dCh').innerHTML = CH_KEYS.map((k) =>
-    option(k, CHASSIS[k], cur.ch === k, chLock(k), GEM + CHASSIS[k].cost),
-  ).join('');
-  $('dWp').innerHTML = WP_KEYS.map((k) =>
-    option(k, WEAPONS[k], cur.wp === k, WEAPONS[k].lab && !lab, GEM + WEAPONS[k].cost),
-  ).join('');
-  $('dName').textContent = designName(cur.ch, cur.wp);
-  const cost = designCost(cur.ch, cur.wp),
-    no = sim.designBlock(ME, cur.ch, cur.wp),
-    locked = !!no,
-    clash = C.fly && cur.wp === 'lame',
-    toResearch = lab && !clash && C.tech && !sim.teams[ME].tech[C.tech],
-    busy = sim.buildings.some((b) => b.team === ME && b.res);
-  $('dCost').innerHTML = GEM + cost;
-  $('drole').innerHTML =
-    '<b>' + C.name + '.</b> ' + CH_ROLE[cur.ch] + '<br><b>' + W.name + '.</b> ' + WP_ROLE[cur.wp];
-  const s = strong(W.mult),
-    w = weak(W.mult);
-  $('dchips').innerHTML =
-    '<div class="chips"><span>Forte</span>' +
-    (chips(s, 'good') || '–') +
-    '</div>' +
-    '<div class="chips"><span>Debole</span>' +
-    (chips(w, 'bad') || '–') +
-    '</div>';
-  $('dbars').innerHTML =
-    bar('Corazza', C.hp, 420, C.hp) +
-    bar('Velocità', C.speed * (W.run || 1), 4, +(C.speed * (W.run || 1)).toFixed(1)) +
-    bar('Gittata', W.range, 8.5, W.range) +
-    bar('Danni/s', dps(W), 50, Math.round(dps(W)));
-  // tabella di confronto
-  let t = '<table><tr><th>Telaio</th><th>Costo</th><th>Corazza</th><th>Velocità</th><th>Serve per</th></tr>';
-  for (const k of CH_KEYS) {
-    const c = CHASSIS[k];
-    t +=
-      '<tr><td>' +
-      c.name +
-      '</td><td>' +
-      c.cost +
-      '</td><td>' +
-      mini(c.hp, 420) +
-      ' ' +
-      c.hp +
-      '</td><td>' +
-      mini(c.speed, 3.4) +
-      ' ' +
-      c.speed +
-      '</td><td class="use">' +
-      CH_USE[k] +
-      '</td></tr>';
-  }
-  t +=
-    '<tr class="sep"><td>Arma</td><td>Costo</td><td>Gittata</td><td>Forte contro</td><td>Debole contro</td></tr>';
-  for (const k of WP_KEYS) {
-    const x = WEAPONS[k];
-    t +=
-      '<tr><td style="color:' +
-      css(WEAPON_COLORS[k]) +
-      '">' +
-      x.name +
-      '</td><td>' +
-      x.cost +
-      '</td><td>' +
-      mini(x.range, 8.5) +
-      ' ' +
-      x.range +
-      '</td><td>' +
-      (chips(strong(x.mult), 'good') || '–') +
-      '</td><td>' +
-      (chips(weak(x.mult), 'bad') || '–') +
-      '</td></tr>';
-  }
-  $('dcomp').innerHTML = t + '</table>';
-  $('dmain').classList.toggle('hidden', compare);
-  $('dcomp').classList.toggle('hidden', !compare);
-  $('dInfoTxt').textContent = compare ? 'Progetto' : 'Confronta';
-  $('dInfo').classList.toggle('on', compare);
-  $('dpanel').classList.toggle('cmp', compare);
-  placePreview();
-  $('dLock').textContent = locked
-    ? clash
-      ? no + '.'
-      : toResearch
-        ? busy
-          ? 'Il volo è in ricerca nel laboratorio.'
-          : 'Il volo va prima ricercato, una volta per partita.'
-        : 'Questo progetto richiede il laboratorio.'
-    : mine('fabbrica').length
-      ? ''
-      : 'Serve una fabbrica per costruirlo.';
-  $('dLab').classList.toggle('hidden', !locked || clash || (toResearch && busy));
-  $('dLab').innerHTML = icon('lab') + (toResearch ? 'Ricerca il volo' + GEM + RESEARCH.volo.cost : 'Costruisci il laboratorio');
-  $('dBuild').classList.toggle('hidden', locked);
-  $('dBuild').innerHTML = 'Costruisci' + GEM + cost;
-}
-function pickOption(e, field) {
-  const el = e.target.closest('.opt');
-  if (!el) return;
-  G.cur[field] = el.dataset.k;
-  snd.play('click');
-  renderDesign();
-}
-$('dCh').addEventListener('click', (e) => pickOption(e, 'ch'));
-$('dWp').addEventListener('click', (e) => pickOption(e, 'wp'));
-$('dInfo').addEventListener('click', () => {
-  compare = !compare;
-  snd.play('click');
-  renderDesign();
-});
-$('dClose').addEventListener('click', () => {
-  snd.play('click');
-  closeDesign();
-  updateHud();
-});
-$('design').addEventListener('click', (e) => {
-  if (e.target === $('design')) {
-    closeDesign();
-    updateHud();
-  }
-});
-$('dLab').addEventListener('click', () => {
-  const lab = mine('laboratorio').find((b) => !b.dead);
-  if (lab) {
-    startResearch(lab);
-    renderDesign();
-    return;
-  }
-  const cost = BUILDINGS.laboratorio.cost;
-  if (G.sim.countBuildings(ME, 'laboratorio', true)) {
-    note('Il laboratorio è già in costruzione', { key: 'build' });
-    return;
-  }
-  if (G.sim.teams[ME].money < cost) {
-    note('Per il laboratorio servono ' + cost + ' di cobalto', { alert: true, key: 'build' });
-    snd.play('error');
-    return;
-  }
-  snd.play('click');
-  startPlacing('laboratorio');
-});
-$('dBuild').addEventListener('click', () => {
-  const { ch, wp } = G.cur;
-  // il progetto entra fra i pulsanti rapidi (i 3 più recenti)
-  G.designs = [{ ch, wp }].concat(G.designs.filter((d) => !(d.ch === ch && d.wp === wp))).slice(0, 3);
-  closeDesign();
-  if (mine('fabbrica').length) produce(ch + ':' + wp);
-  else {
-    note('Progetto salvato: per costruirlo serve una fabbrica', { key: 'prod' });
-    updateHud();
-  }
-});
-
 hooks.startPlacing = startPlacing;
+hooks.updateHud = updateHud;
 export { selected, mine };

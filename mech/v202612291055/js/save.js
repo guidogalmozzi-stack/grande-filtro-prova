@@ -53,9 +53,37 @@ export function saveMatch(sim, extra) {
   const text = JSON.stringify({ v: SAVE_VERSION, extra, sim: sim.serialize() });
   return write(KEY_MATCH, text) ? text.length : 0;
 }
+// Partite salvate prima dei due alberi (versioni 3 e 4): si continuano. I mech in campo restano; base e arma
+// diventano quelle verso cui la squadra stava già andando.
+export function modern(d) {
+  if (!d || (d.v !== 3 && d.v !== 4) || !d.sim) return d;
+  const S = d.sim,
+    older = d.v === 3;
+  for (const u of S.units) u.mods = [];
+  for (const b of S.buildings) {
+    if (older) b.mods = ['gittata', 'cadenza'].slice(0, (b.lvl || 1) - 1);
+    if (older) b.up = null;
+    b.res = null;
+    for (const q of b.queue) q.mods = [];
+  }
+  S.teams.forEach((T, t) => {
+    const old = T.tech || {},
+      lab = S.buildings.some((b) => b.team === t && b.type === 'laboratorio' && b.done),
+      has = (...ks) => ks.some((k) => old[k]);
+    T.tech = {};
+    const base = has('volo', 'volante') ? 'volante' : has('pesante') || (older && lab) ? 'pesante' : has('agile') ? 'medio' : '',
+      gun = has('lente', 'sovra') ? 'laser' : has('esplosivo', 'perforante') ? 'cannone' : has('falce', 'scatto') ? 'lame' : has('canna', 'raffica') ? 'supermitra' : has('missili') || (older && lab) ? 'missili' : '';
+    if (base) T.tech[base] = 1;
+    if (gun) T.tech[gun] = 1;
+    if (older) for (const k of T.known) k.mods = [];
+  });
+  for (const a of S.ais) if (a) for (const k of ['path', 'nextDesign']) delete a[k];
+  d.v = S.v = SAVE_VERSION;
+  return d;
+}
 // Restituisce {sim, extra} oppure null. Un salvataggio vecchio o illeggibile viene buttato.
 export function loadMatch() {
-  const d = read(KEY_MATCH);
+  const d = modern(read(KEY_MATCH));
   if (!d) return null;
   try {
     if (d.v !== SAVE_VERSION || !d.sim || !d.extra) throw new Error('versione');
@@ -66,7 +94,7 @@ export function loadMatch() {
   }
 }
 export function hasMatch() {
-  const d = read(KEY_MATCH);
+  const d = modern(read(KEY_MATCH));
   if (d && d.v === SAVE_VERSION && d.sim && d.extra) return d.extra;
   if (d) remove(KEY_MATCH);
   return null;
