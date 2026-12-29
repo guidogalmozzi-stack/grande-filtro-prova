@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, gunOf, isTurret } from './sim.js';
 import * as GFX from './gfx.js';
-import { Terrain, MARGIN, FLY } from './terrain.js';
+import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
 
 const TILT = (52 * Math.PI) / 180; // inclinazione della visuale
 const FWD = new THREE.Vector3(1, 0, -1).normalize(); // "in alto" sullo schermo
@@ -90,64 +90,58 @@ class Inst {
   }
 }
 
-// Calcola le 8 matrici di un mech: bacino, coscia/stinco/piede sinistri e destri, busto.
-const MECH_M = Array.from({ length: 8 }, () => new THREE.Matrix4());
-function legIK(base, side, d, phase, mv, H, out, o) {
+
+const MECH_M = Array.from({ length: 16 }, () => new THREE.Matrix4());
+const _mL = new THREE.Matrix4(),
+  _mK = new THREE.Matrix4();
+// Zampa a due segmenti: attaccata al corpo, piede a terra che avanza e si alza seguendo il passo.
+function spiderLeg(base, a, d, phase, mv, H, out, o) {
   const s = d.s,
     L1 = GFX.LEG_L1 * s,
-    L2 = GFX.LEG_L2 * s,
-    S = 0.46 * s;
-  let fx,
-    fy = 0;
-  if (phase < 0.5) fx = S * (0.5 - 2 * phase);
-  else {
-    const q = (phase - 0.5) * 2;
-    fx = S * (q - 0.5);
-    fy = Math.sin(q * Math.PI) * 0.2 * s;
-  }
-  fx = fx * mv + 0.04 * s;
-  fy *= mv;
-  const footH = 0.13 * s; // l'attacco della caviglia è poco sopra il suolo
-  let dx = fx,
-    dy = footH + fy - H,
-    D = Math.hypot(dx, dy);
-  const maxD = (L1 + L2) * 0.985;
-  if (D > maxD) {
-    dx *= maxD / D;
-    dy *= maxD / D;
-    D = maxD;
-  }
-  const al = Math.atan2(dx, -dy),
-    A = Math.acos(Math.min(1, Math.max(-1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D))));
-  const p1 = al + A,
+    L2 = GFX.LEG_L2 * s * 1.15,
+    S = 0.42 * s,
+    q = (phase - 0.5) * 2,
+    fx = (phase < 0.5 ? S * (0.5 - 2 * phase) : S * (q - 0.5)) * mv,
+    fy = (phase < 0.5 ? 0 : Math.sin(q * Math.PI) * 0.18 * s) * mv,
+    ax = Math.cos(a) * 0.26 * s,
+    az = Math.sin(a) * 0.26 * s,
+    dx = Math.cos(a) * 0.78 * s + fx - ax,
+    dz = Math.sin(a) * 0.78 * s - az;
+  _mL.makeRotationY(-Math.atan2(dz, dx)).setPosition(ax, H, az);
+  _mK.multiplyMatrices(base, _mL);
+  const h = fy + 0.03 - H,
+    dist = Math.hypot(dx, dz),
+    D = Math.min(Math.hypot(dist, h), (L1 + L2) * 0.985),
+    al = Math.atan2(dist, -h),
+    A = Math.acos(Math.min(1, Math.max(-1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D)))),
+    p1 = al + A,
     kx = Math.sin(p1) * L1,
-    ky = H - Math.cos(p1) * L1;
-  const ax = dx,
-    ay = H + dy,
-    p2 = Math.atan2(ax - kx, -(ay - ky));
-  const z = side * d.legZ;
-  mLocal(out[o], base, 0, H, z, p1, s);
-  mLocal(out[o + 1], base, kx, ky, z, p2, s);
-  mLocal(out[o + 2], base, ax, ay - footH, z, 0, s);
+    ky = -Math.cos(p1) * L1;
+  mLocal(out[o], _mK, 0, 0, 0, p1, s);
+  mLocal(out[o + 1], _mK, kx, ky, 0, Math.atan2(dist - kx, -(h - ky)), s * 1.12);
 }
+const LEG_A = [0.75, -0.75, 2.4, -2.4];
+// Posizioni dei pezzi: 0 parte sotto, 7 busto con le armi, da 8 in poi ruote oppure zampe (coscia e stinco).
 function mechMatrices(out, x, z, dir, aim, ch, phase, mv, recoil, bob, y0 = 0) {
   const d = GFX.MECH_DIM[ch];
-  const H = d.hipY + Math.abs(Math.sin(phase * Math.PI * 2)) * 0.035 * mv + bob;
+  mBase(_m1, x, y0, z, -dir);
+  mBase(_m2, x, y0, z, -aim);
   if (ch === 'volante') {
     // si inclina in avanti quando avanza
-    mBase(_m1, x, y0, z, -dir);
     mLocal(out[0], _m1, 0, d.hipY + bob * 5, 0, -0.16 * mv, 1);
-    mBase(_m2, x, y0, z, -aim);
     mLocal(out[7], _m2, -recoil * 0.09, d.hipY + 0.07 + bob * 5, 0, recoil * 0.05, 1);
     return;
   }
-  mBase(_m1, x, y0, z, -dir);
+  const H = d.hipY + (d.legs ? Math.abs(Math.sin(phase * Math.PI * 2)) * 0.035 * mv + bob : Math.sin(phase * Math.PI * 4) * 0.012 * mv);
   mLocal(out[0], _m1, 0, H, 0, 0, 1);
-  legIK(_m1, -1, d, phase, mv, H, out, 1);
-  legIK(_m1, 1, d, (phase + 0.5) % 1, mv, H, out, 4);
-  mBase(_m2, x, y0, z, -aim);
+  if (d.legs) LEG_A.forEach((a, i) => spiderLeg(_m1, a, d, (phase + (i === 0 || i === 3 ? 0 : 0.5)) % 1, mv, H, out, 8 + i * 2));
+  else if (d.wh) {
+    let o = 8;
+    for (const [wx, wz, r] of d.wh) for (const sd of [-1, 1]) mLocal(out[o++], _m1, wx, r, wz * sd, -phase * Math.PI * 2, r);
+  }
   mLocal(out[7], _m2, -recoil * 0.09, H + 0.1 * d.s, 0, recoil * 0.05, 1);
 }
+const wheelsOf = (ch) => (GFX.MECH_DIM[ch].wh ? GFX.MECH_DIM[ch].wh.length * 2 : 0);
 
 export class Renderer {
   constructor(canvasEl) {
@@ -385,9 +379,9 @@ export class Renderer {
     const sc = this.scene,
       fx = this.matFx;
     const legs = GFX.legGeometries();
-    this.pThigh = new Inst(sc, legs.thigh, fx, 96);
-    this.pShin = new Inst(sc, legs.shin, fx, 96);
-    this.pFoot = new Inst(sc, legs.foot, fx, 96);
+    this.pThigh = new Inst(sc, legs.thigh, fx, 160);
+    this.pShin = new Inst(sc, legs.shin, fx, 160);
+    this.pWheel = new Inst(sc, legs.wheel, fx, 240);
     this.legGeo = legs;
     this.pHip = {};
     this.hipGeo = {};
@@ -542,8 +536,11 @@ export class Renderer {
       ...premul,
       vertexShader: `attribute vec3 aA; attribute vec3 aB; attribute vec4 aCol; varying vec2 vP; varying vec4 vCol;
         void main(){ vec3 a = (viewMatrix * vec4(aA, 1.0)).xyz, b = (viewMatrix * vec4(aB, 1.0)).xyz; vec3 mid = mix(a, b, position.x);
-          vec3 side = normalize(cross(b - a, mid)); gl_Position = projectionMatrix * vec4(mid + side * position.y * aCol.a, 1.0); vP = position.xy; vCol = aCol; }`,
-      fragmentShader: `varying vec2 vP; varying vec4 vCol; void main(){ float e = 1.0 - abs(vP.y) * 2.0; float a = e * e * smoothstep(0.0, 0.25, vP.x) ; vec3 c = mix(vCol.rgb, vec3(1.0), e * e * 0.7); gl_FragColor = vec4(c * a, 0.0); }`,
+          vec3 side = normalize(cross(b - a, mid)); gl_Position = projectionMatrix * vec4(mid + side * position.y * abs(aCol.a), 1.0); vP = position.xy; vCol = aCol; }`,
+      fragmentShader: `varying vec2 vP; varying vec4 vCol; void main(){ float e = 1.0 - abs(vP.y) * 2.0;
+          // raggio continuo (larghezza negativa): pieno dalla canna al bersaglio, col suo colore
+          if (vCol.a < 0.0) { float s = smoothstep(0.0, 0.7, e); gl_FragColor = vec4(mix(vCol.rgb, vec3(1.0), smoothstep(0.6, 1.0, e) * 0.75) * s, s * 0.85); return; }
+          float a = e * e * smoothstep(0.0, 0.25, vP.x) ; vec3 c = mix(vCol.rgb, vec3(1.0), e * e * 0.7); gl_FragColor = vec4(c * a, 0.0); }`,
     });
     this.beams = new THREE.Mesh(bg, bm);
     this.beams.frustumCulled = false;
@@ -652,8 +649,9 @@ export class Renderer {
       this.upperPool(ch, wp);
       const add = (geo, ids) => ({ ids, m: this._pvMesh(geo, ids.map((i) => MECH_M[i]), team) });
       this.pvParts = [add(this.hipGeo[ch], [0]), add(this.upperGeo[ch + ':' + wp], [7])];
-      if (ch !== 'volante')
-        this.pvParts.push(add(this.legGeo.thigh, [1, 4]), add(this.legGeo.shin, [2, 5]), add(this.legGeo.foot, [3, 6]));
+      const n = wheelsOf(ch);
+      if (n) this.pvParts.push(add(this.legGeo.wheel, Array.from({ length: n }, (_, i) => 8 + i)));
+      if (GFX.MECH_DIM[ch].legs) this.pvParts.push(add(this.legGeo.thigh, [8, 10, 12, 14]), add(this.legGeo.shin, [9, 11, 13, 15]));
       return;
     }
     for (const p of this.pvParts) {
@@ -842,7 +840,16 @@ export class Renderer {
     return this.terrain ? this.terrain.at(x, z) : 0;
   }
   unitY(u) {
-    return u.fly ? FLY : this.groundY(u.x, u.y);
+    const rs = u.mob ? this.units.get(u.id) : null;
+    return u.fly ? FLY : this.groundY(u.x, u.y) + ((rs && rs.lift) || 0);
+  }
+
+  // chi scavalca le pareti sale in cima ai massi; l'anfibio galleggia
+  _climb(u, rs, x, z, gy, dt) {
+    const c = this.sim.rock[Math.floor(z) * N + Math.floor(x)],
+      want = c === 1 ? 1.25 : c === 4 ? 0.9 : c === 3 ? Math.max(0, SEA_Y - 0.1 - gy) : 0;
+    rs.lift = (rs.lift || 0) + (want - (rs.lift || 0)) * Math.min(1, dt * 7);
+    return rs.lift;
   }
 
   _crystals() {
@@ -1256,12 +1263,12 @@ export class Renderer {
             this.flash(hx, th, hz, 1.5, col, 0.12);
             this.sparks(hx, th, hz, 7, C_SPARK, 4);
           } else if (e.wp === 'laser') {
-            this.beam(mz.x, mz.y, mz.z, e.tx, th, e.ty, col, 0.38, 0.28, false);
+            this.beam(mz.x, mz.y, mz.z, e.tx, th, e.ty, col, 0.24, 0.24, false);
             this.flash(mz.x, mz.y, mz.z, 1.1, col, 0.16);
             this.flash(e.tx, th, e.ty, 1.3, col, 0.2);
             this.sparks(e.tx, th, e.ty, 3, col, 2.5);
           } else {
-            const big = e.wp !== 'mitra';
+            const big = e.wp !== 'mitra' && e.wp !== 'supermitra';
             this.beam(mz.x, mz.y, mz.z, e.tx + jx, th, e.ty + jz, col, big ? 0.28 : 0.2, 0.14, true);
             this.flash(mz.x, mz.y, mz.z, big ? 1.3 : 0.95, C_MUZZLE, 0.09);
             if (Math.random() < 0.6) this.sparks(e.tx + jx, th, e.ty + jz, 1, C_SPARK, 2);
@@ -1293,6 +1300,19 @@ export class Renderer {
               1.5,
             );
           if (this.onSound) this.onSound(e.wp, e.x, e.y);
+          break;
+        }
+        case 'arc': {
+          // fascio elettrico che rimbalza: una spezzata di piccoli raggi azzurri
+          if (!this.seen(e.x, e.y) && !this.seen(e.tx, e.ty)) break;
+          const ya = (e.fly ? FLY : this.groundY(e.x, e.y)) + 0.7,
+            yb = (e.tfly ? FLY : this.groundY(e.tx, e.ty)) + 0.7,
+            P = [0, 0.33, 0.67, 1].map((k, i) => {
+              const j = i % 3 ? 0.35 : 0;
+              return [e.x + (e.tx - e.x) * k + (Math.random() - 0.5) * j, ya + (yb - ya) * k + (Math.random() - 0.3) * j, e.y + (e.ty - e.y) * k + (Math.random() - 0.5) * j];
+            });
+          for (let i = 0; i < 3; i++) this.beam(...P[i], ...P[i + 1], C_ARC, 0.1 + 0.16 * e.k, 0.16, false);
+          this.flash(e.tx, yb, e.ty, 0.7 + e.k, C_ARC, 0.14);
           break;
         }
         case 'blast': {
@@ -1411,7 +1431,7 @@ export class Renderer {
     // ---- unità
     this.pThigh.begin();
     this.pShin.begin();
-    this.pFoot.begin();
+    this.pWheel.begin();
     this.pHarv.begin();
     this.pCargo.begin();
     for (const k in this.pHip) this.pHip[k].begin();
@@ -1473,7 +1493,7 @@ export class Renderer {
         }
         if (!vis) continue;
         const bob = Math.sin(t * 2.2 + u.id) * 0.012 * (1 - rs.mv);
-        const y0 = u.fly ? FLY : gy;
+        const y0 = u.fly ? FLY : gy + (u.mob ? this._climb(u, rs, x, z, gy, adt) : 0);
         // il fendente ruota il busto e lo butta in avanti
         const sw = Math.sin((rs.swing || 0) * Math.PI);
         mechMatrices(
@@ -1491,14 +1511,12 @@ export class Renderer {
         );
         if (u.wp === 'lame' && rs.swing > 0.95) rs.side = -rs.side;
         this.pHip[u.ch].add(MECH_M[0], col);
-        if (!u.fly) {
-          this.pThigh.add(MECH_M[1], col);
-          this.pShin.add(MECH_M[2], col);
-          this.pFoot.add(MECH_M[3], col);
-          this.pThigh.add(MECH_M[4], col);
-          this.pShin.add(MECH_M[5], col);
-          this.pFoot.add(MECH_M[6], col);
-        }
+        if (d.legs)
+          for (let i = 8; i < 16; i += 2) {
+            this.pThigh.add(MECH_M[i], col);
+            this.pShin.add(MECH_M[i + 1], col);
+          }
+        else for (let i = 0; i < wheelsOf(u.ch); i++) this.pWheel.add(MECH_M[8 + i], col);
         this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
         if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, C_SEL, 0.95, 0);
         if (u.hp < u.maxHp || this.selection.has(u.id))
@@ -1530,7 +1548,7 @@ export class Renderer {
     }
     this.pThigh.end();
     this.pShin.end();
-    this.pFoot.end();
+    this.pWheel.end();
     this.pHarv.end();
     this.pCargo.end();
     for (const k in this.pHip) this.pHip[k].end();
@@ -1973,7 +1991,10 @@ export class Renderer {
         by = b.ay + (b.by - b.ay) * t1;
         bz = b.az + (b.bz - b.az) * t1;
         f = 1;
-      } else w *= 0.5 + 0.5 * f;
+      } else {
+        w *= -(0.5 + 0.5 * f);
+        f = 1;
+      }
       A[n * 3] = ax;
       A[n * 3 + 1] = ay;
       A[n * 3 + 2] = az;
@@ -2043,6 +2064,7 @@ const C_DUST = hex3(0xe6c79a),
   C_SMOKE = hex3(0x3a3633),
   C_SMOKE_L = hex3(0xd8d2c8),
   C_SPARK = hex3(0xffe08a),
+  C_ARC = hex3(0x7fe4ff),
   C_MUZZLE = hex3(0xfff0a0);
 const ROCKETS = new Set(['missili', 'lanciamissili']);
 const C_GREEN = hex3(0x66ff7a),

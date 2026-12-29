@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612291055/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612291106/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612291055/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612291106/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612291055/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612291106/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612291055/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612291106/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612291055/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612291106/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -331,7 +331,6 @@
   #tNow { margin-top: 7px; display: flex; gap: 8px; align-items: center; font: 400 11.5px/1.2 var(--text); color: #c6d6e4; min-height: 42px; }
   #tNow img { width: 42px; height: 42px; flex: none; }
   #tNow b { display: block; font: 700 13.5px/1.1 var(--title); color: var(--txt); }
-  #tBuy { height: 46px; min-width: 180px; font-size: 18px; }
   #selinfo .btn.pick { flex-direction: column; gap: 3px; padding: 0 2px; font-size: 14px; }
   #selinfo .btn.pick small { font: 500 11px/1 var(--text); color: #fff3d0; }
 
@@ -515,10 +514,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612291055/js/main.js"></script>
+<script type="module" src="v202612291106/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612291055";
+  const mine = "202612291106";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

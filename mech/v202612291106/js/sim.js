@@ -3,76 +3,43 @@
 // Deterministica: stesso seme e stessi comandi = stessa partita.
 
 import { N, buildMap, setSize } from './maps.js';
-import { RESEARCH, CAPS, TURRET_UP, TURRET_STEP, chassisLine, researchBlock, modsFor } from './albero.js';
+import { RESEARCH, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
 export { N, buildMap, setSize, RESEARCH };
 export const TICK = 0.05; // secondi per passo di simulazione
-export const CAP = 20; // limite di mech per squadra finché non si sceglie un telaio (poi vedi CAPS in albero.js)
+export const CAP = 20; // limite di mech per squadra, uguale per tutte le basi
 export const HARV_PER_REF = 2; // raccoglitori per raffineria
 
-// Classi di corazza: 0 leggero, 1 medio, 2 pesante, 3 edificio, 4 volante
+// Dove passa una base oltre al terreno libero: codici di terreno (maps.js) -> velocità lì sopra
+const ROCK = 1,
+  WATER = 3,
+  CLIFF = 4;
+export const MOB = [
+  {},
+  { [ROCK]: 0.55, [CLIFF]: 0.55 }, // zampe
+  { [ROCK]: 0.55, [CLIFF]: 0.55, [WATER]: 0.6 }, // anfibie
+  { [ROCK]: 1, [CLIFF]: 1 }, // ragno
+];
+// Classi di corazza: 0 leggera, 1 media, 2 pesante, 3 edificio, 4 volante
 export const CHASSIS = {
-  leggero: { name: 'Leggero', hp: 100, speed: 3.0, cost: 65, armor: 0, r: 0.42, lab: false },
-  medio: { name: 'Medio', hp: 190, speed: 2.2, cost: 100, armor: 1, r: 0.52, lab: false },
-  pesante: { name: 'Pesante', hp: 420, speed: 1.6, cost: 160, armor: 2, r: 0.66, tech: 'pesante' },
-  // vola sopra rocce, acqua e dirupi. Pesanti e volanti si aprono scegliendo il telaio nell'albero
-  volante: { name: 'Volante', hp: 210, speed: 3.2, cost: 120, armor: 4, r: 0.44, tech: 'volante', fly: true },
+  leggero: { name: 'Gomme leggere', short: 'Leggero', hp: 100, speed: 3.0, cost: 65, armor: 0, r: 0.42 },
+  zampe: { name: 'Zampe', short: 'Zampe', hp: 185, speed: 2.1, cost: 110, armor: 1, r: 0.52, mob: 1 },
+  corsa: { name: 'Da corsa', short: 'Da corsa', hp: 105, speed: 3.8, cost: 75, armor: 0, r: 0.42 },
+  medio: { name: 'Gomme medie', short: 'Medio', hp: 190, speed: 2.4, cost: 100, armor: 1, r: 0.52 },
+  pesante: { name: 'Cingoli pesanti', short: 'Pesante', hp: 400, speed: 1.5, cost: 160, armor: 2, r: 0.66 },
+  volante: { name: 'Volante', short: 'Volante', hp: 210, speed: 3.2, cost: 125, armor: 4, r: 0.44, fly: true },
 };
 export const WEAPONS = {
-  mitra: {
-    name: 'Mitragliatrice',
-    dmg: 4.4,
-    cd: 0.2,
-    range: 4.5,
-    cost: 40,
-    mult: [1.5, 1.0, 0.5, 0.35, 1],
-    speed: 0,
-    lab: false,
-  },
-  laser: {
-    name: 'Laser',
-    dmg: 16,
-    cd: 0.8,
-    range: 5.5,
-    cost: 50,
-    mult: [0.65, 1.5, 0.7, 0.7, 0.9],
-    speed: 0,
-    lab: false,
-  },
-  cannone: {
-    name: 'Cannone',
-    dmg: 33,
-    cd: 1.5,
-    range: 5.5,
-    cost: 60,
-    mult: [0.6, 0.95, 1.6, 1.5, 0.65],
-    speed: 18,
-    lab: false,
-  },
-  missili: {
-    name: 'Missili',
-    dmg: 44,
-    cd: 2.1,
-    range: 8.5,
-    cost: 60,
-    mult: [0.7, 1.1, 1.2, 1.3, 1.1],
-    speed: 10,
-    tech: 'missili',
-  },
+  mitra: { name: 'Mitra', dmg: 4.4, cd: 0.2, range: 4.5, cost: 40, mult: [1.3, 1, 0.65, 0.65, 1], speed: 0 },
   // arma da contatto: devastante da vicino, ma bisogna arrivarci; chi vola si raggiunge a fatica
-  lame: {
-    name: 'Lame',
-    dmg: 30,
-    cd: 0.8,
-    range: 1.5,
-    cost: 45,
-    mult: [1.3, 1.2, 1.1, 1.3, 0.45],
-    speed: 0,
-    lab: false,
-    run: 1.3, // chi le porta corre di più
-  },
+  lame: { name: 'Lame', dmg: 30, cd: 0.8, range: 1.5, cost: 55, mult: [1.3, 1.2, 1.1, 1.3, 0.45], speed: 0, run: 1.3 },
+  supermitra: { name: 'Super mitra', dmg: 5.4, cd: 0.17, range: 3.9, cost: 60, mult: [1.5, 1, 0.6, 0.4, 1], speed: 0 },
+  // raggio che non si ferma mai: tanti colpi piccoli uno dietro l'altro
+  laser: { name: 'Laser', dmg: 4.6, cd: 0.2, range: 5.5, cost: 60, mult: [0.75, 1.5, 0.75, 0.6, 0.9], speed: 0 },
+  cannone: { name: 'Cannone', dmg: 38, cd: 1.6, range: 5.5, cost: 70, mult: [0.6, 1.05, 1.5, 1.6, 0.7], speed: 18 },
+  missili: { name: 'Missili', dmg: 47, cd: 2.1, range: 8, cost: 70, mult: [0.7, 1.1, 1.15, 1.2, 1.05], speed: 10 },
 };
-export const CH_KEYS = ['leggero', 'medio', 'pesante', 'volante'];
-export const WP_KEYS = ['mitra', 'laser', 'cannone', 'missili', 'lame'];
+export const CH_KEYS = Object.keys(CHASSIS);
+export const WP_KEYS = Object.keys(WEAPONS);
 
 export const BUILDINGS = {
   centro: {
@@ -110,7 +77,6 @@ export const BUILDINGS = {
     gun: { dmg: 60, cd: 2.4, range: 12, speed: 13, mult: [0.5, 1, 1.2, 1, 1.15] },
   },
 };
-const CHASSIS_MANY = { leggero: 'leggeri', medio: 'medi', pesante: 'pesanti', volante: 'volanti' };
 export const isTurret = (type) => !!BUILDINGS[type].turret;
 // Potenziamenti delle torri: due per ciascuna, scegliendo ogni volta che cosa migliorare (TURRET_UP in albero.js).
 // TURRET_LV[tipo][livello]: prezzo e tempo per arrivarci dal precedente.
@@ -148,7 +114,7 @@ export function sightOf(b) {
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const LAST_BUILDINGS = 3; // senza centro di comando e con così pochi edifici, tutti vedono dove sono
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta', 'lanciamissili'];
 export const HARV = {
@@ -171,7 +137,7 @@ export const MECH_SIGHT = 9;
 export const HIGH_RANGE = 1.5; // gittata in più per chi spara dall'alto verso il basso
 export const HIGH_SIGHT = 2; // vista in più dall'alto
 
-// Com'è fatto un mech con certe ricerche (mods: chiavi di RESEARCH): prezzo, tempo, vita, velocità e arma.
+// Com'è fatto un mech con certe specializzazioni (mods: chiavi di RESEARCH): prezzo, tempo, vita, velocità e arma.
 const memoD = new Map();
 export function design(ch, wp, mods = []) {
   const key = ch + ':' + wp + '+' + mods.join('+');
@@ -182,21 +148,22 @@ export function design(ch, wp, mods = []) {
   let hp = C.hp,
     speed = C.speed * (W.run || 1),
     cost = C.cost + W.cost,
-    k = 1;
+    mob = C.mob || 0;
   for (const m of mods) {
     const f = RESEARCH[m].fx;
     hp *= f.hp || 1;
-    speed *= (f.speed || 1) * (f.run || 1);
+    speed *= f.speed || 1;
     cost += f.cost || 0;
-    k *= f.costK || 1;
+    mob = f.mob || mob;
     W.dmg *= f.dmg || 1;
     W.cd *= f.cd || 1;
     W.range += f.range || 0;
     if (f.splash) W.splash = f.splash;
+    if (f.chain) W.chain = f.chain;
+    if (f.dash) W.dash = true;
     for (const a in f.vs || {}) W.mult[a] *= f.vs[a];
   }
-  cost = Math.round((cost * k) / 5) * 5;
-  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, W };
+  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, mob, W };
   memoD.set(key, d);
   return d;
 }
@@ -464,6 +431,17 @@ export class Sim {
   blockedAt(x, y) {
     return this.blockedCell(Math.floor(x), Math.floor(y));
   }
+  // questa unità può stare in questa cella? Chi ha le zampe sale su rocce e pareti, chi è anfibio entra in acqua.
+  // Restituisce la velocità lì sopra (1 = normale, 0 = non passa).
+  _pace(mob, cx, cy) {
+    if (cx < 0 || cy < 0 || cx >= N || cy >= N) return 0;
+    const i = cy * N + cx,
+      b = this.block[i];
+    return b === 0 ? 1 : mob && b === 1 ? MOB[mob][this.rock[i]] || 0 : 0;
+  }
+  paceAt(u, x, y) {
+    return this._pace(u.mob || 0, Math.floor(x), Math.floor(y));
+  }
   visible(team, x, y) {
     const cx = Math.floor(x),
       cy = Math.floor(y);
@@ -544,7 +522,8 @@ export class Sim {
   }
 
   // A* a 8 direzioni. Se la meta è bloccata o irraggiungibile porta al punto libero più vicino.
-  findPath(sx, sy, tx, ty) {
+  // mob: dove passa in più chi si muove (MOB)
+  findPath(sx, sy, tx, ty, mob = 0) {
     const scx = Math.min(N - 1, Math.max(0, Math.floor(sx))),
       scy = Math.min(N - 1, Math.max(0, Math.floor(sy)));
     let gcx = Math.min(N - 1, Math.max(0, Math.floor(tx))),
@@ -631,9 +610,14 @@ export class Sim {
             ny = cy + dy;
           if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
           const ni = ny * N + nx;
-          if (this.block[ni] !== 0 || closed[ni] === gen) continue;
-          if (dx && dy && (this.block[cy * N + nx] !== 0 || this.block[ny * N + cx] !== 0)) continue;
-          const ng = g[cur] + (dx && dy ? SQRT2 : 1);
+          if (closed[ni] === gen) continue;
+          let k = 1;
+          if (this.block[ni] !== 0) {
+            k = mob && this._pace(mob, nx, ny);
+            if (!k) continue;
+          }
+          if (dx && dy && ((this.block[cy * N + nx] !== 0 && !(mob && this._pace(mob, nx, cy))) || (this.block[ny * N + cx] !== 0 && !(mob && this._pace(mob, cx, ny))))) continue;
+          const ng = g[cur] + (dx && dy ? SQRT2 : 1) / k;
           if (stamp[ni] !== gen || ng < g[ni]) {
             g[ni] = ng;
             stamp[ni] = gen;
@@ -860,32 +844,13 @@ export class Sim {
     for (const b of this.buildings) if (b.team === team) for (const q of b.queue) if (q.kind === 'harv') n++;
     return n;
   }
-  designAllowed(team, ch, wp) {
-    return !this.designBlock(team, ch, wp);
+  // il modello di mech che questa squadra produce adesso: uno solo, deciso dai due alberi
+  modelOf(team) {
+    return modelOf(this.teams[team].tech);
   }
-  // perché questo mech non si può produrre ('' se si può)
-  designBlock(team, ch, wp) {
-    const C = CHASSIS[ch],
-      W = WEAPONS[wp];
-    if (!C || !W) return 'tipo';
-    if (C.fly && wp === 'lame') return 'Chi vola non può usare le lame';
-    const tech = this.teams[team].tech,
-      line = chassisLine(tech);
-    // scelto un telaio, dalle fabbriche esce solo quello
-    if (line && (C.tech || 'agile') !== line) return 'Hai scelto ' + RESEARCH[line].name + ': niente ' + CHASSIS_MANY[ch];
-    if (C.tech && !tech[C.tech]) return 'Va scelto nell’albero del Laboratorio';
-    if (W.tech && !tech[W.tech]) return 'Va sbloccato nell’albero del Laboratorio';
-    return '';
-  }
-  // mech come lo produrrebbe adesso questa squadra
-  mods(team, wp) {
-    return modsFor(this.teams[team].tech, wp);
-  }
-  designOf(team, ch, wp) {
-    return design(ch, wp, this.mods(team, wp));
-  }
-  capOf(team) {
-    return CAPS[chassisLine(this.teams[team].tech)] || CAP;
+  designNow(team) {
+    const m = this.modelOf(team);
+    return design(m.ch, m.wp, m.mods);
   }
   // ricerche fatte o in corso
   techAll(team) {
@@ -914,13 +879,11 @@ export class Sim {
         return { ok: true, id: b.id };
       }
       case 'produce': {
-        const no = this.designBlock(team, c.ch, c.wp);
-        if (no) return { ok: false, reason: no };
-        const mods = this.mods(team, c.wp),
-          D = design(c.ch, c.wp, mods),
+        const { ch, wp, mods } = this.modelOf(team),
+          D = design(ch, wp, mods),
           cost = D.cost;
         if (T.money < cost) return { ok: false, reason: 'Cobalto insufficiente' };
-        if (this.capUsed(team) >= this.capOf(team)) return { ok: false, reason: 'Limite di mech raggiunto' };
+        if (this.capUsed(team) >= CAP) return { ok: false, reason: 'Limite di mech raggiunto' };
         let best = null;
         for (const b of this.buildings)
           if (
@@ -935,7 +898,7 @@ export class Sim {
         if (best.queue.length >= 6) return { ok: false, reason: 'Coda piena' };
         T.money -= cost;
         T.stats.spent += cost;
-        best.queue.push({ kind: 'mech', ch: c.ch, wp: c.wp, mods, cost, time: D.time, t: 0 });
+        best.queue.push({ kind: 'mech', ch, wp, mods, cost, time: D.time, t: 0 });
         return { ok: true, id: best.id };
       }
       case 'harvester': {
@@ -969,7 +932,7 @@ export class Sim {
           const q = b.queue[i];
           if (
             !c.key ||
-            (q.kind === 'mech' && q.ch + ':' + q.wp === c.key) ||
+            (q.kind === 'mech' && (c.key === 'mech' || q.ch + ':' + q.wp === c.key)) ||
             (q.kind === 'harv' && c.key === 'harv')
           ) {
             idx = i;
@@ -1111,12 +1074,27 @@ export class Sim {
         if (!R || !b || b.team !== team || b.type !== 'laboratorio' || !b.done) return { ok: false };
         const no = researchBlock(this.techAll(team), c.key);
         if (no) return { ok: false, reason: no };
-        for (const n of R.need) if (n !== 'telaio1' ? !T.tech[n] : !chassisLine(T.tech)) return { ok: false, reason: 'La ricerca precedente non è finita' };
+        if (R.up && !T.tech[R.up]) return { ok: false, reason: 'La ricerca precedente non è finita' };
         if (b.res) return { ok: false, reason: 'Questo laboratorio è già al lavoro' };
         if (T.money < R.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         T.money -= R.cost;
         T.stats.spent += R.cost;
         b.res = { key: c.key, t: 0, time: R.time, cost: R.cost };
+        return { ok: true };
+      }
+      case 'back': {
+        // un passo indietro nell'albero: subito, ma si paga; i mech già fatti e quelli in coda restano com'erano
+        const B = backOf(T.tech, c.key);
+        if (!B) return { ok: false };
+        if (!this.buildings.some((b) => b.team === team && b.type === 'laboratorio' && b.done && !b.dead))
+          return { ok: false, reason: 'Serve un laboratorio' };
+        const g = RESEARCH[c.key].g;
+        if (this.buildings.some((b) => b.team === team && b.res && RESEARCH[b.res.key].g === g))
+          return { ok: false, reason: 'Aspetta che finisca la ricerca in corso' };
+        if (T.money < B.cost) return { ok: false, reason: 'Cobalto insufficiente' };
+        T.money -= B.cost;
+        T.stats.spent += B.cost;
+        for (const k of B.keys) delete T.tech[k];
         return { ok: true };
       }
       case 'rally': {
@@ -1178,6 +1156,7 @@ export class Sim {
       maxHp: D.hp,
       speed: D.speed,
       fly: !!C.fly,
+      mob: D.mob,
       r: C.r,
       armor: C.armor,
       order: { type: 'idle', x, y, tid: 0 },
@@ -1253,7 +1232,7 @@ export class Sim {
   // Nuovo percorso passando prima dal centro della propria cella: chi è stato spinto contro uno spigolo
   // di roccia altrimenti ritroverebbe sempre lo stesso percorso e resterebbe lì.
   _path(u, tx, ty) {
-    return u.fly ? [tx, ty] : this.findPath(u.x, u.y, tx, ty);
+    return u.fly ? [tx, ty] : this.findPath(u.x, u.y, tx, ty, u.mob);
   }
   _repath(u, gx, gy) {
     if (u.fly) {
@@ -1263,8 +1242,8 @@ export class Sim {
     }
     const cx = Math.floor(u.x) + 0.5,
       cy = Math.floor(u.y) + 0.5;
-    const p = this.findPath(cx, cy, gx, gy);
-    u.path = this.blockedAt(cx, cy) ? p : [cx, cy, ...p];
+    const p = this.findPath(cx, cy, gx, gy, u.mob);
+    u.path = !this.paceAt(u, cx, cy) ? p : [cx, cy, ...p];
     u.pi = 0;
   }
   // Un mech in viaggio che non avanza da un secondo: ricalcola, e se non basta passa fra i compagni.
@@ -1290,7 +1269,8 @@ export class Sim {
     const dx = tx - u.x,
       dy = ty - u.y,
       d = Math.hypot(dx, dy),
-      step = u.speed * dt;
+      here = u.mob ? this.paceAt(u, u.x, u.y) || 1 : 1,
+      step = u.speed * here * (u.boost > this.tick ? 2.6 : 1) * dt;
     if (d <= step) {
       u.x = tx;
       u.y = ty;
@@ -1300,7 +1280,7 @@ export class Sim {
     }
     const nx = u.x + (dx / d) * step,
       ny = u.y + (dy / d) * step;
-    if (!u.fly && this.blockedAt(nx, ny) && !this.blockedAt(u.x, u.y)) {
+    if (!u.fly && !this.paceAt(u, nx, ny) && this.paceAt(u, u.x, u.y)) {
       // il terreno è cambiato: ricalcola
       const gx = u.path[u.path.length - 2],
         gy = u.path[u.path.length - 1];
@@ -1463,10 +1443,35 @@ export class Sim {
         tb: t.isB,
       });
       this._damage(t, W.dmg * m, team, src.id);
+      if (W.chain) this._chain(t, W, team, src.id);
       if (W.splash) {
         this._splash(t.x, t.y, t, W, team, src.id);
         this.ev({ t: 'blast', x: t.x, y: t.y, r: W.splash[0], team });
       }
+    }
+  }
+  // fascio elettrico: dal bersaglio salta al nemico più vicino non ancora colpito, ogni volta con metà del danno
+  _chain(from, W, team, src) {
+    const [reach, k, jumps] = W.chain,
+      hit = [from];
+    let q = k;
+    for (let i = 0; i < jumps; i++) {
+      const a = hit[hit.length - 1];
+      let best = null,
+        bd = reach;
+      for (const e of this.units) {
+        if (e.dead || !this.foes(e.team, team) || hit.includes(e)) continue;
+        const d = Math.hypot(e.x - a.x, e.y - a.y) - a.r;
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      if (!best) return;
+      this.ev({ t: 'arc', team, x: a.x, y: a.y, fly: !!a.fly, tx: best.x, ty: best.y, tfly: !!best.fly, k: q });
+      hit.push(best);
+      this._damage(best, W.dmg * W.mult[best.armor] * q, team, src);
+      q *= k;
     }
   }
   // danni ad area: i nemici vicini al punto colpito, alla stessa quota (chi vola con chi vola), mai i propri
@@ -1576,6 +1581,11 @@ export class Sim {
           u.pi = 0;
           u.pathFor = 2;
           u.pathT = this.tick;
+        }
+        // balzo: lo scatto finale, ogni sei secondi
+        if (W.dash && !(u.dashT > this.tick) && this._distTo(u.x, u.y, t) < 5.5) {
+          u.boost = this.tick + 14;
+          u.dashT = this.tick + 120;
         }
         this._moveAlong(u, dt);
         return;
@@ -2016,7 +2026,7 @@ export class Sim {
     for (const b of this.buildings) if (!b.dead) this._tickBuilding(b, dt);
     for (const u of this.units) {
       if (u.dead) continue;
-      if (!u.fly && this.blockedAt(u.x, u.y)) {
+      if (!u.fly && !this.paceAt(u, u.x, u.y)) {
         // finito dentro un ostacolo (per esempio un edificio appena piazzato): esci
         const [fx, fy] = this.nearestFree(u.x, u.y),
           d = Math.hypot(fx - u.x, fy - u.y) || 1,
@@ -2062,11 +2072,11 @@ export class Sim {
           ay = a.y - ny * push * wa,
           bx = b.x + nx * push * wb,
           by = b.y + ny * push * wb;
-        if (a.fly ? this.inMap(Math.floor(ax), Math.floor(ay)) : !this.blockedAt(ax, ay)) {
+        if (a.fly ? this.inMap(Math.floor(ax), Math.floor(ay)) : this.paceAt(a, ax, ay)) {
           a.x = ax;
           a.y = ay;
         }
-        if (b.fly ? this.inMap(Math.floor(bx), Math.floor(by)) : !this.blockedAt(bx, by)) {
+        if (b.fly ? this.inMap(Math.floor(bx), Math.floor(by)) : this.paceAt(b, bx, by)) {
           b.x = bx;
           b.y = by;
         }

@@ -9,11 +9,11 @@ import {
   selected,
   movePlacing,
   cancelPlacing,
-  closeDesign,
   closeBuildMenu,
   buildMenuOpen,
   flagScope,
 } from './hud.js';
+import { closeTree } from './tree.js';
 import { tapped, ghostFinger } from './registro.js';
 
 const _sp = { x: 0, y: 0, z: 0 };
@@ -182,7 +182,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
       if (!shift)
         note(
           u.kind === 'mech'
-            ? CHASSIS[u.ch].name + ' · ' + WEAPONS[u.wp].name
+            ? CHASSIS[u.ch].short + ' · ' + WEAPONS[u.wp].name
             : 'Raccoglitore: tocca il cobalto dove mandarlo',
           { key: 'sel' },
         );
@@ -489,7 +489,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (e.code === 'Escape') {
-    if (G.designOpen) closeDesign();
+    if (G.designOpen) closeTree();
     else if (G.placing) cancelPlacing();
     else {
       G.sel.clear();

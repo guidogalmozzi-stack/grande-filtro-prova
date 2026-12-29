@@ -1,8 +1,8 @@
 // Progetto Mech - le tribù avversarie: ognuna ha uno stile suo.
 // Lo stile cambia che cosa fa l'avversario (quando attacca, che mech e che torri preferisce), mai le sue
 // risorse, i prezzi o le regole: quelli sono uguali per tutti.
-//   ch, wp: preferenze per struttura e arma (1 = neutro); tur: preferenze per le torri
-//   mod(P, s): ritocca i parametri di abilità; air: vola prima di tutto il resto; tree: strada nell'albero dei potenziamenti; turUp: come migliora le torri; adapt: impara dallo stile del giocatore
+//   tree: le quattro scelte nei due alberi (arma e base), nell'ordine in cui le fa; tur: preferenze per le torri
+//   mod(P, s): ritocca i parametri di abilità; air: vola prima di tutto il resto; turUp: come migliora le torri; adapt: impara dallo stile del giocatore
 
 const R = Math.round;
 export const TRIBES = {
@@ -17,10 +17,7 @@ export const TRIBES = {
     tag: 'Attaccano prestissimo',
     text: 'Piccole, veloci e impazienti. Chi le ha incontrate racconta di attacchi già nei primi minuti, e mai uno solo.',
     color: 0xffe02e,
-    ch: { leggero: 3, medio: 0.8, pesante: 0.25 },
-    wp: { mitra: 2, laser: 1.3, lame: 1 },
-    sig: [['leggero', 'mitra'], ['leggero', 'laser'], ['leggero', 'lame']],
-    tree: ['agile', 'sovra', 'motori', 'sovra2', 'motori2', 'raffica', 'raffica2'],
+    tree: ['corsa', 'cannone', 'turbo', 'perforante'],
     turUp: ['cadenza'],
     mod(P) {
       P.firstAttack *= 0.5;
@@ -28,7 +25,7 @@ export const TRIBES = {
       P.pause *= 0.5;
       P.prodGap *= 0.55;
       P.labT *= 1.6;
-            P.turrets = Math.min(P.turrets, 1);
+      P.turrets = Math.min(P.turrets, 1);
       P.smart *= 0.7;
     },
   },
@@ -37,10 +34,7 @@ export const TRIBES = {
     tag: 'Difese formidabili',
     text: 'Si chiudono dietro le torri e aspettano. Quando escono sono lente, corazzate e tante.',
     color: 0xa8c42e,
-    ch: { leggero: 0.25, medio: 1, pesante: 3 },
-    wp: { cannone: 2, missili: 1.6, mitra: 0.6 },
-    sig: [['pesante', 'cannone'], ['pesante', 'missili'], ['pesante', 'laser']],
-    tree: ['pesante', 'esplosivo', 'corazza', 'missili', 'corazza2', 'esplosivo2', 'grappolo', 'grappolo2'],
+    tree: ['pesante', 'cannone', 'fortezza', 'esplosivo'],
     turUp: ['corazza', 'gittata', 'grappolo'],
     mod(P, s) {
       P.firstAttack *= 1.25;
@@ -57,10 +51,7 @@ export const TRIBES = {
     tag: 'Combattono corpo a corpo',
     text: 'Niente armi da fuoco: si radunano in tanti, poi corrono tutti insieme verso il cuore della base. Vanno fermati prima che arrivino.',
     color: 0xf0263c,
-    ch: { leggero: 1.2, medio: 1.8, pesante: 1.2 },
-    wp: { lame: 6, mitra: 0.7, laser: 0.7, cannone: 0.7, missili: 0.4 },
-    sig: [['medio', 'lame'], ['medio', 'lame'], ['pesante', 'lame'], ['leggero', 'lame']],
-    tree: ['scatto', 'agile', 'corazza', 'scatto2', 'corazza2'],
+    tree: ['lame', 'medio', 'balzo', 'assalto'],
     mod(P, s) {
       P.mass = true; // un solo assalto enorme, dritto al centro di comando
       P.armyMax = Math.min(20, P.armyMax + 4);
@@ -78,12 +69,9 @@ export const TRIBES = {
     tag: 'Volano sopra gli ostacoli',
     text: 'Fiumi e montagne non li fermano: le loro macchine volano, e arrivano da dove nessuno le aspetta.',
     color: 0xff8a1f,
-    ch: { leggero: 0.9, medio: 0.7, pesante: 0.3, volante: 2.5 },
-    wp: { laser: 1.4, missili: 1.6, lame: 0.2 },
     tur: { torretta: 1, lanciamissili: 1 },
     air: true,
-    sig: [['volante', 'cannone'], ['volante', 'cannone'], ['volante', 'laser'], ['volante', 'missili']],
-    tree: ['volante', 'corazza', 'esplosivo', 'esplosivo2', 'corazza2', 'missili', 'grappolo', 'sovra'],
+    tree: ['volante', 'cannone', 'bombardiere', 'esplosivo'],
     mod(P, s) {
       P.labT = Math.min(P.labT, 75);
       P.prodGap *= 0.7;
@@ -101,11 +89,8 @@ export const TRIBES = {
     tag: 'Colpiscono da lontanissimo',
     text: 'Tiratori pazienti. Colpiscono da lontano e proteggono i loro missili: farsi trovare allo scoperto è un errore.',
     color: 0xff7ab8,
-    ch: { leggero: 0.7, medio: 1.6, pesante: 1 },
-    wp: { missili: 5, laser: 1.3, mitra: 0.5, lame: 0.1 },
-    sig: [['medio', 'missili'], ['medio', 'missili'], ['pesante', 'missili']],
     tur: { torretta: 0.4, lanciamissili: 3 },
-    tree: ['missili', 'lungo', 'agile', 'lungo2', 'corazza', 'corazza2'],
+    tree: ['missili', 'medio', 'assedio', 'blindata'],
     turUp: ['gittata'],
     mod(P) {
       P.labT *= 0.6;
@@ -117,9 +102,7 @@ export const TRIBES = {
     tag: 'Si arricchiscono in fretta',
     text: 'Pensano prima agli affari: miniere ovunque e pochi soldati. Ma con il tempo la loro ricchezza diventa un esercito.',
     color: 0x2fd07a,
-    ch: { medio: 1.8 },
-    tree: ['agile', 'sovra', 'corazza', 'sovra2', 'corazza2', 'perforante', 'perforante2'],
-    sig: [['medio', 'laser'], ['medio', 'laser'], ['medio', 'cannone']],
+    tree: ['laser', 'medio', 'elettrico', 'blindata'],
     mod(P) {
       P.expand = true;
       P.expandT *= 0.75;
@@ -133,12 +116,9 @@ export const TRIBES = {
   ombre: {
     name: 'Le Ombre',
     tag: 'Colpiscono alle spalle',
-    text: 'Non cercano la battaglia: evitano i mech e colpiscono miniere e raccoglitori lontani dalla base.',
+    text: 'Non cercano la battaglia: le loro macchine a zampe scavalcano le pareti e colpiscono miniere e raccoglitori lontani dalla base.',
     color: 0x9a7bff,
-    ch: { leggero: 2.4, medio: 1.2, pesante: 0.3, volante: 1.5 },
-    wp: { laser: 1.6, mitra: 1.4, lame: 1.2 },
-    sig: [['leggero', 'laser'], ['leggero', 'laser'], ['medio', 'laser'], ['leggero', 'mitra']],
-    tree: ['agile', 'lente', 'corazza', 'lente2', 'corazza2', 'raffica', 'raffica2'],
+    tree: ['zampe', 'laser', 'ragno', 'raggio'],
     mod(P) {
       P.prongs = true;
       P.raiders = 0.5; // parte di ogni ondata mandata contro le miniere

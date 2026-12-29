@@ -7,10 +7,8 @@ import {
   N,
   CAP,
   CHASSIS,
-  WEAPONS,
   BUILDINGS,
   CH_KEYS,
-  WP_KEYS,
   HARV,
   HARV_PER_REF,
   TURRET_LV,
@@ -21,7 +19,7 @@ import {
   weaponOf,
   makeRng,
 } from './sim.js';
-import { TURRET_UP, researchBlock, chassisLine } from './albero.js';
+import { TURRET_UP, MAINS, tipsOf, researchBlock, backOf } from './albero.js';
 import { tribeOf } from './tribes.js';
 
 // Dall'abilità ai comportamenti. Nessun vantaggio materiale: solo testa e mano.
@@ -42,7 +40,7 @@ export function skillParams(skill) {
     prodGap: (16 - 4 * k) * Math.pow(1 - s, 1.5), // secondi persi fra un mech e il successivo
     counter: Math.min(0.55, s), // quanto spesso sceglie il progetto adatto a ciò che ha visto
     retreat: s < 0.25 ? 0 : 0.5, // si ritira se le forze sono sotto questa frazione del nemico
-    labT: L(430, 150),
+    labT: L(330, 75), // il laboratorio serve presto: senza rami scelti i mech restano quelli di partenza
     expandT: 420 - 150 * k - (360 - 135 * k) * Math.pow(s, 0.8),
     maxRefs: s < 0.3 ? 2 : s < 0.55 ? 3 : s < 0.8 ? 4 : 5, // quante miniere sa gestire insieme
     expand: s >= 0.1, // apre una seconda miniera prima di restare senza cristalli
@@ -59,7 +57,7 @@ export function skillParams(skill) {
     prongs: s >= 0.6, // attacca da due parti
     turretT: 240, // ogni quanti secondi si concede una torre in più
     raiders: 0, // parte dell'ondata mandata contro le miniere lontane
-    research: s < 0.12 ? 0 : s < 0.3 ? 2 : s < 0.5 ? 4 : s < 0.7 ? 6 : 8, // quanto va avanti nell'albero dei potenziamenti
+    research: s < 0.12 ? 0 : s < 0.3 ? 2 : s < 0.5 ? 3 : 4, // quante scelte fa nei due alberi (al massimo quattro)
     tinyWave: 2, // ondate della guida del primo livello
   };
 }
@@ -114,7 +112,6 @@ export class AI {
     this.prodT = {};
     this.raidGoal = null;
     this.wander = null;
-    this.nextDesign = null;
     this.reserve = 0;
     const cc = sim.buildings.find((b) => b.team === team && b.type === 'centro');
     this.home = { x: cc.x, y: cc.y };
@@ -448,33 +445,63 @@ export class AI {
     return spot;
   }
 
-  // ---------- albero dei potenziamenti: ogni tribù ha la sua strada, chi è abile la percorre fino in fondo
+  // ---------- i due alberi: ogni tribù ha la sua strada, chi è abile la percorre fino in fondo
   tree() {
     if (this.path) return this.path;
     const T = tribeOf(this.tribe);
     if (T.tree) return (this.path = T.tree);
-    const one = (...a) => a[Math.floor(this.rng() * a.length)],
-      m = this.mem;
-    let line = one('agile', 'pesante', 'volante'),
-      gun = one('mitra', 'laser', 'cannone', 'missili');
-    if (T.adapt && m.n > 3) {
-      // la tribù che impara risponde al telaio che ha visto di più
-      const top = CH_KEYS.slice().sort((a, b) => (m.ch[b] || 0) - (m.ch[a] || 0))[0];
-      [line, gun] = {
-        leggero: ['volante', 'mitra'],
-        medio: ['pesante', 'cannone'],
-        pesante: ['agile', 'cannone'],
-        volante: ['agile', 'mitra'],
-      }[top];
-    } else if (T.adapt && this.sim.time < 260) return []; // prima vuole vedere chi ha davanti
-    const g = {
-        mitra: ['canna', 'canna2'],
-        laser: one(['lente', 'lente2'], ['sovra', 'sovra2']),
-        cannone: line === 'pesante' ? ['perforante', 'perforante2'] : ['esplosivo', 'esplosivo2'],
-        missili: one(['grappolo', 'grappolo2'], ['lungo', 'lungo2']),
-      }[gun],
-      body = one('corazza', 'motori');
-    return (this.path = [line, ...(gun === 'missili' ? ['missili'] : []), g[0], body, g[1], body + '2', ...(gun === 'missili' ? [] : ['missili'])]);
+    const one = (a) => a[Math.floor(this.rng() * a.length)];
+    if (T.adapt) {
+      // la tribù che impara risponde alla base che ha visto di più, in questa partita o nelle precedenti
+      const m = this.mem,
+        F = this.profile || { ch: {} },
+        see = (c) => (m.n > 3 ? m.ch[c] || 0 : (F.ch && F.ch[c]) || 0);
+      const top = CH_KEYS.slice().sort((a, b) => see(b) - see(a))[0];
+      if (see(top)) {
+        this.turnAt = this.sim.time;
+        return (this.path = this.answer(top));
+      }
+      if (this.sim.time < 200) return []; // prima vuole vedere chi ha davanti
+    }
+    const base = one(MAINS.v),
+      gun = one(MAINS.a);
+    return (this.path = [gun, base, one(tipsOf(gun)), one(tipsOf(base))]);
+  }
+  // risposta della tribù che impara alla base nemica che vede di più adesso
+  answer(top) {
+    return {
+      leggero: ['supermitra', 'volante', 'rotanti', 'caccia'],
+      corsa: ['supermitra', 'volante', 'rotanti', 'caccia'],
+      medio: ['laser', 'pesante', 'raggio', 'fortezza'],
+      zampe: ['laser', 'medio', 'raggio', 'blindata'],
+      pesante: ['cannone', 'volante', 'perforante', 'bombardiere'],
+      volante: ['supermitra', 'pesante', 'canna', 'fortezza'],
+    }[top];
+  }
+  // solo la tribù che impara torna sui suoi passi, pagando come il giocatore: le altre restano fedeli al loro stile
+  rethink() {
+    const s = this.sim,
+      T = s.teams[this.team];
+    if (!tribeOf(this.tribe).adapt || !this.path || !this.path.length || (this.turns || 0) >= 2 || s.time - (this.turnAt || 0) < 150) return false;
+    const n = {};
+    let all = 0;
+    for (const e of this.seen.values())
+      if (CHASSIS[e.ch]) {
+        n[e.ch] = (n[e.ch] || 0) + 1;
+        all++;
+      }
+    const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+    if (all < 5 || n[top] < all * 0.7) return false;
+    const want = this.answer(top),
+      gun = want[0];
+    if (this.path[0] === gun) return false;
+    // cambia solo l'arma: rifare anche la base costerebbe troppo
+    const B = backOf(T.tech, this.path[0]);
+    if (B && (T.money < B.cost + RESEARCH[gun].cost || !s.cmd(this.team, { c: 'back', key: this.path[0] }).ok)) return false;
+    this.path = [gun, this.path[1], want[2], this.path[3]];
+    this.turns = (this.turns || 0) + 1;
+    this.turnAt = s.time;
+    return true;
   }
   nextResearch() {
     const tech = this.sim.techAll(this.team);
@@ -487,22 +514,22 @@ export class AI {
       T = s.teams[this.team],
       lab = labs.find((b) => b.done && !b.res);
     if (!lab || labs.some((b) => b.res)) return false;
+    this.rethink();
     const key = this.nextResearch();
     if (!key) return false;
-    const first = !!tribeOf(this.tribe).air && !chassisLine(T.tech),
+    const first = this.wantAir(),
       cost = RESEARCH[key].cost;
     if (!first && (!safe || nMech < Math.min(3 + 2 * Object.keys(T.tech).length, this.armyCap() - 2))) return false;
     if (T.money >= cost) s.cmd(this.team, { c: 'research', bid: lab.id, key });
     else this.reserve = cost;
     return true;
   }
-  // mech che sa tenere in campo, in proporzione al limite del suo telaio
+  // mech che sa tenere in campo
   armyCap() {
-    const cap = this.sim.capOf(this.team);
-    return Math.min(cap, Math.round((this.P.armyMax * cap) / CAP));
+    return Math.min(CAP, this.P.armyMax);
   }
   wantAir() {
-    return this.P.research > 0 && !!tribeOf(this.tribe).air && !chassisLine(this.sim.teams[this.team].tech);
+    return this.P.research > 0 && !!tribeOf(this.tribe).air && !this.sim.teams[this.team].tech.volante;
   }
   turretType() {
     const s = this.sim;
@@ -561,93 +588,6 @@ export class AI {
       this.sim.cmd(this.team, { c: 'amove', ids: [u.id], x: f.x, y: f.y });
   }
 
-  chooseDesign() {
-    const s = this.sim,
-      P = this.P,
-      r = this.rng;
-    // quasi tutto l'esercito è fatto dei mech che danno il nome alla tribù
-    const sig = (tribeOf(this.tribe).sig || []).filter(([c, w]) => !s.designBlock(this.team, c, w));
-    if (sig.length && r() < 0.82) {
-      const [ch, wp] = sig[Math.floor(r() * sig.length)];
-      return { ch, wp };
-    }
-    const chOk = CH_KEYS.filter((c) => s.designAllowed(this.team, c, 'mitra'));
-    const wpOk = WP_KEYS.filter((w) => !WEAPONS[w].tech || s.teams[this.team].tech[WEAPONS[w].tech]);
-    const TR = tribeOf(this.tribe),
-      cw = (c) => (TR.ch && TR.ch[c]) || 1,
-      gw = (w) => ((TR.wp && TR.wp[w]) || 1) * (P.longGun && (w === 'missili' || w === 'cannone') ? 1.6 : 1) * (1 + s.mods(this.team, w).filter((k) => RESEARCH[k].g === w).length);
-    const aw = [0.3, 0.3, 0.3, 0.35, 0],
-      ww = { mitra: 0.25, laser: 0.25, cannone: 0.25, missili: 0.25, lame: 0.1 };
-    let nSeen = 0;
-    for (const e of this.seen.values()) {
-      if (e.kind !== 'mech') {
-        aw[1] += 0.3;
-        continue;
-      }
-      const c = (e.c || designCost(e.ch, e.wp)) / 100;
-      aw[CHASSIS[e.ch].armor] += c;
-      ww[e.wp] += c;
-      nSeen++;
-    }
-    for (const k of this.foeKnown()) if (isTurret(k.type)) aw[3] += 1.2;
-    if (TR.adapt) {
-      // memoria di tutta la partita e delle partite precedenti
-      const F = this.profile || {},
-        add = (m, n, k) => {
-          if (!n) return;
-          for (const c in m.ch) if (CHASSIS[c]) aw[CHASSIS[c].armor] += (k * m.ch[c]) / n;
-          for (const w in m.wp) if (WEAPONS[w]) ww[w] += (k * m.wp[w]) / n;
-          nSeen++;
-        };
-      add(this.mem, this.mem.n, 4);
-      if (F.n) add(F, F.n, Math.max(0, 4 - this.mem.n * 0.3));
-    }
-    let wp, ch;
-    const pick = (items) => {
-      let tot = 0;
-      for (const it of items) tot += it.v;
-      let x = r() * tot;
-      for (const it of items) {
-        x -= it.v;
-        if (x <= 0) return it.k;
-      }
-      return items[0].k;
-    };
-    if (r() < P.counter && nSeen > 0) {
-      // arma: quella che fa più danni ai telai visti; telaio: quello che soffre meno le armi viste.
-      // La scelta resta in parte casuale, così l'esercito è misto e più difficile da contrastare.
-      const base = { leggero: 0.8, medio: 1, pesante: 1.1, volante: 0.8 };
-      wp = pick(
-        wpOk.map((w) => {
-          let v = 0,
-            tot = 0;
-          for (let a = 0; a < 5; a++) {
-            v += aw[a] * WEAPONS[w].mult[a];
-            tot += aw[a];
-          }
-          return { k: w, v: Math.pow(v / tot, 4) * gw(w) * (w === 'lame' ? 0.6 : 1) };
-        }),
-      );
-      ch = pick(
-        chOk.map((c) => {
-          let v = 0,
-            tot = 0;
-          for (const w of WP_KEYS) {
-            v += ww[w] * WEAPONS[w].mult[CHASSIS[c].armor];
-            tot += ww[w];
-          }
-          return { k: c, v: (base[c] * cw(c)) / Math.pow(v / tot, 3) };
-        }),
-      );
-    } else {
-      const c0 = { leggero: 0.35, medio: 0.4, pesante: 0.3, volante: 0.25 };
-      wp = pick(wpOk.map((w) => ({ k: w, v: gw(w) * (w === 'lame' ? 0.5 : 1) })));
-      ch = pick(chOk.map((c) => ({ k: c, v: c0[c] * cw(c) })));
-    }
-    if (ch === 'volante' && wp === 'lame') wp = 'laser';
-    return { ch, wp };
-  }
-
   production() {
     const s = this.sim,
       T = s.teams[this.team];
@@ -657,14 +597,9 @@ export class AI {
       if (s.capUsed(this.team) >= this.armyCap()) return;
       // chi punta sul volo non spende tutto in mech a terra prima di averlo
       if (this.wantAir() && s.time < 330 && s.mechCount(this.team) >= 4) return;
-      if (!this.nextDesign) this.nextDesign = this.chooseDesign();
-      // scelto prima che il telaio cambiasse: si ripensa
-      if (!s.designAllowed(this.team, this.nextDesign.ch, this.nextDesign.wp)) this.nextDesign = this.chooseDesign();
-      const d = this.nextDesign,
-        cost = s.designOf(this.team, d.ch, d.wp).cost;
+      const cost = s.designNow(this.team).cost;
       if (T.money - this.reserve < cost) return;
-      if (s.cmd(this.team, { c: 'produce', ch: d.ch, wp: d.wp, bid: f.id }).ok) {
-        this.nextDesign = null;
+      if (s.cmd(this.team, { c: 'produce', bid: f.id }).ok) {
         this.prodT[f.id] = s.time + cost / 14 + 3; // quando sarà pronto
       }
     }

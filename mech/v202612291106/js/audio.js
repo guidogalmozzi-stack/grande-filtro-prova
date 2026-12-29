@@ -106,13 +106,15 @@ export class Sound {
     if (now - (this.last[name] || 0) < gap) return;
     this.last[name] = now;
     switch (name) {
+      case 'supermitra':
       case 'mitra':
         this._noise(0.05, 0.22 * vol, 2600, 900, 1.5, 'bandpass');
         this._tone('square', 190, 90, 0.04, 0.07 * vol);
         break;
       case 'laser':
-        this._tone('sawtooth', 1500, 320, 0.16, 0.09 * vol);
-        this._tone('sine', 2200, 600, 0.12, 0.06 * vol);
+        // ronzio continuo: ogni pezzo si attacca al successivo
+        this._tone('sawtooth', 520, 470, 0.26, 0.035 * vol);
+        this._tone('sine', 1240, 1120, 0.26, 0.04 * vol);
         break;
       case 'cannone':
         this._noise(0.22, 0.4 * vol, 900, 120);
@@ -191,7 +193,8 @@ export class Sound {
 const MUSIC_LEVEL = 0.2; // la musica resta sotto gli effetti
 const GAPS = {
   mitra: 0.06,
-  laser: 0.08,
+  supermitra: 0.05,
+  laser: 0.19,
   cannone: 0.09,
   missili: 0.12,
   lanciamissili: 0.12,

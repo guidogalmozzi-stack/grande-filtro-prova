@@ -26,9 +26,7 @@ export const G = {
   sel: R.selection, // id delle unità o dell'edificio selezionati
   placing: null, // edificio che si sta piazzando: {type, x, y, ok}
   flagMode: 0, // id della fabbrica di cui si sta spostando la bandiera
-  designOpen: false,
-  designs: [],
-  cur: { ch: 'medio', wp: 'laser' }, // progetti rapidi e progetto aperto in officina
+  designOpen: false, // schermata degli alberi aperta
   rot: false,
   W: 1,
   H: 1,
@@ -46,13 +44,6 @@ export const G = {
   saveMs: 0,
   saveSize: 0,
 };
-export function defaultDesigns() {
-  return [
-    { ch: 'leggero', wp: 'mitra' },
-    { ch: 'medio', wp: 'cannone' },
-  ];
-}
-
 // Funzioni che main.js mette a disposizione delle altre parti.
 export const hooks = { refresh() {}, guide() {}, startPlacing() {} };
 
