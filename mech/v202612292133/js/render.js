@@ -1524,6 +1524,7 @@ export class Renderer {
           }
         else for (let i = 0; i < wheelsOf(u.ch); i++) this.pWheel.add(MECH_M[8 + i], col);
         this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
+        if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + d.h * 0.6, z, 2, C_SPARK, 2.5);
         if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, C_SEL, 0.95, 0);
         // un solo robot selezionato: il cerchio mostra fin dove spara (le armi da contatto non ce l'hanno)
         if (this.selection.size === 1 && this.selection.has(u.id) && WEAPONS[u.wp].range > 2) {
@@ -1542,6 +1543,7 @@ export class Renderer {
           if (Math.random() < 0.4) this.dust(fx, fz, 1, 0.4);
         }
         if (!vis) continue;
+        if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + 0.7, z, 2, C_SPARK, 2.5);
         const shake = u.hs === 'load' ? Math.sin(t * 40) * 0.012 : 0;
         mBase(_m1, x, gy + shake, z, -rs.dir);
         this.pHarv.add(_m1, col);

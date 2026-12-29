@@ -1,8 +1,8 @@
 // Progetto Mech - i due alberi dei potenziamenti: solo dati e conti, nessuna grafica.
-// Un albero per l'arma, uno per la base. Tutti partono dal centro: mitra e gomme leggere.
+// Un albero per l'arma, uno per il telaio. Tutti partono dal centro: mitra e gomme leggere.
 // In ogni albero si prende un ramo (step 1) e poi una sua specializzazione (step 2): le altre strade si chiudono.
 // Ogni squadra produce UN SOLO modello di mech, quello scelto nei due alberi; i mech già costruiti restano com'erano.
-//   g: 'a' arma, 'v' base; up: ramo da cui parte una specializzazione
+//   g: 'a' arma, 'v' telaio; up: ramo da cui parte una specializzazione
 //   effetti (fx): hp, speed, dmg, cd (moltiplicatori), cost, range (in più), splash [raggio, quota], vs {classe: moltiplicatore},
 //   chain [distanza, quota, rimbalzi], dash (scatto finale), mob (dove passa: vedi MOB in sim.js)
 
@@ -11,10 +11,10 @@ const tip = (up, name, cost, time, fx, pro, con) => ({ g: '', step: 2, up, name,
 export const RESEARCH = {
   // ---- arma
   lame: main('a', 'Lame', 150, 22, ['Corpo a corpo: il danno più alto', 'Il mech corre di più'], ['Devono arrivare a contatto', 'Fanno poco a chi vola']),
-  supermitra: main('a', 'Super mitra', 150, 22, ['Più colpi e più danno', 'Il migliore contro le basi leggere'], ['Gittata corta', 'Debole contro gli edifici']),
-  laser: main('a', 'Laser', 150, 22, ['Fuoco continuo, senza pause', 'Forte contro le basi medie'], ['Debole contro pesanti ed edifici']),
+  supermitra: main('a', 'Super mitra', 150, 22, ['Più colpi e più danno', 'Il migliore contro i telai leggeri'], ['Gittata corta', 'Debole contro gli edifici']),
+  laser: main('a', 'Laser', 150, 22, ['Fuoco continuo, senza pause', 'Forte contro i telai medi'], ['Debole contro pesanti ed edifici']),
   cannone: main('a', 'Cannone', 150, 22, ['Molto più danno a edifici e pesanti'], ['Spara lento', 'Rende poco contro i leggeri']),
-  missili: main('a', 'Missili', 150, 22, ['Colpiscono per primi, da lontano'], ['Ricarica lunga', 'Deboli contro le basi leggere']),
+  missili: main('a', 'Missili', 150, 22, ['Colpiscono per primi, da lontano'], ['Ricarica lunga', 'Deboli contro i telai leggeri']),
   balzo: tip('lame', 'Balzo', 200, 28, { dash: true, cost: 25 }, ['Copre l’ultimo tratto con uno scatto'], ['Un bersaglio alla volta']),
   falce: tip('lame', 'Falce', 200, 28, { splash: [1.3, 0.28], cd: 1.18, cost: 25 }, ['Ogni colpo prende tutti i vicini'], ['Colpisce più piano']),
   rotanti: tip('supermitra', 'Rotanti', 200, 28, { cd: 0.68, cost: 25 }, ['Frequenza di fuoco massima'], ['Gittata sempre corta']),
@@ -25,20 +25,20 @@ export const RESEARCH = {
   esplosivo: tip('cannone', 'Esplosivo', 200, 28, { splash: [1.6, 0.36], cd: 1.12, cost: 35 }, ['Danni ad area: ferisce anche i vicini'], ['Ancora più lento a sparare']),
   assedio: tip('missili', 'Assedio', 200, 28, { range: 2.2, dmg: 1.5, cost: 35 }, ['Tira più lontano delle torrette base'], ['Resta debole contro i leggeri']),
   grappolo: tip('missili', 'Grappolo', 200, 28, { splash: [1.6, 0.33], dmg: 0.8, cost: 35 }, ['Pioggia ad area sui gruppi fitti'], ['Meno danno a un nemico solo']),
-  // ---- base
-  zampe: main('v', 'Zampe', 150, 22, ['Sale sulle pareti e taglia la strada'], ['Lenta in pianura', 'Meno corazza della media']),
-  corsa: main('v', 'Da corsa', 150, 22, ['La più veloce a terra'], ['Corazza minima', 'Non passa acqua né pareti']),
+  // ---- telaio
+  zampe: main('v', 'Zampe', 150, 22, ['Sale sulle pareti e taglia la strada'], ['Lento in pianura', 'Meno corazza del medio']),
+  corsa: main('v', 'Da corsa', 150, 22, ['Il più veloce a terra'], ['Corazza minima', 'Non passa acqua né pareti']),
   medio: main('v', 'Gomme medie', 150, 22, ['Quasi il doppio della corazza', 'Buona velocità'], ['Non passa acqua né pareti']),
   pesante: main('v', 'Cingoli pesanti', 180, 26, ['Moltissima corazza', 'Uno contro uno vince quasi sempre'], ['Molto lenti', 'Cari e lunghi da costruire']),
   volante: main('v', 'Volante', 180, 26, ['Passa sopra acqua, rocce e pareti'], ['Non regge gli scontri lunghi']),
-  anfibie: tip('zampe', 'Anfibie', 200, 28, { hp: 1.35, mob: 2, cost: 25 }, ['Attraversa anche i fiumi', 'Un po’ di corazza in più'], ['Lenta in acqua e sulle pareti']),
-  ragno: tip('zampe', 'Ragno', 200, 28, { hp: 1.25, speed: 1.2, mob: 3, cost: 25 }, ['Scala le pareti senza rallentare', 'Più veloce ovunque'], ['Resta poco corazzata']),
+  anfibie: tip('zampe', 'Anfibie', 200, 28, { hp: 1.35, mob: 2, cost: 25 }, ['Attraversa anche i fiumi', 'Un po’ di corazza in più'], ['Lento in acqua e sulle pareti']),
+  ragno: tip('zampe', 'Ragno', 200, 28, { hp: 1.25, speed: 1.2, mob: 3, cost: 25 }, ['Scala le pareti senza rallentare', 'Più veloce ovunque'], ['Resta poco corazzato']),
   turbo: tip('corsa', 'Turbo', 200, 28, { speed: 1.25, hp: 1.15, cost: 15 }, ['Ancora più veloce'], ['Corazza sempre minima']),
   sciame: tip('corsa', 'Sciame', 200, 28, { hp: 0.9, cost: -20 }, ['Costa pochissimo e si produce a raffica'], ['Cade con pochi colpi']),
   assalto: tip('medio', 'Assalto', 200, 28, { speed: 1.3, hp: 1.25, cost: 25 }, ['Motori potenti: media, ma veloce'], ['Molta meno corazza del pesante']),
-  blindata: tip('medio', 'Blindata', 200, 28, { hp: 1.45, speed: 0.88, cost: 35 }, ['Quasi pesante, a prezzo minore'], ['Perde velocità']),
-  fortezza: tip('pesante', 'Fortezza', 240, 32, { hp: 1.35, speed: 0.9, cost: 65 }, ['La corazza più grossa del gioco'], ['La più cara e la più lenta']),
-  motori: tip('pesante', 'Doppio motore', 200, 28, { speed: 1.4, cost: 45 }, ['Pesante che tiene il passo delle medie'], ['Nessuna corazza in più']),
+  blindata: tip('medio', 'Blindato', 200, 28, { hp: 1.45, speed: 0.88, cost: 35 }, ['Quasi pesante, a prezzo minore'], ['Perde velocità']),
+  fortezza: tip('pesante', 'Fortezza', 240, 32, { hp: 1.35, speed: 0.9, cost: 65 }, ['La corazza più grossa del gioco'], ['Il più caro e il più lento']),
+  motori: tip('pesante', 'Doppio motore', 200, 28, { speed: 1.4, cost: 45 }, ['Pesante che tiene il passo dei medi'], ['Nessuna corazza in più']),
   caccia: tip('volante', 'Caccia', 200, 28, { speed: 1.35, hp: 0.95, cost: 30 }, ['Il più veloce: colpisce e fugge'], ['Corazza sottile']),
   bombardiere: tip('volante', 'Bombardiere', 220, 30, { hp: 1.2, speed: 0.8, cost: 45 }, ['Volante corazzato'], ['Lento per un volante, molto caro']),
 };

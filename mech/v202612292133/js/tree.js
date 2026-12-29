@@ -1,4 +1,4 @@
-// Progetto Mech - la schermata dei due alberi: arma e base. Mentre è aperta la partita è ferma.
+// Progetto Mech - la schermata dei due alberi: arma e telaio. Mentre è aperta la partita è ferma.
 import { RESEARCH, RKEYS, ROOT, MAINS, tipsOf, modelOf, researchBlock, backOf } from './albero.js';
 import { BUILDINGS, CHASSIS, WEAPONS, design } from './sim.js';
 import { $, G, snd, ME, hooks, note, icon, thumb, GEM } from './app.js';

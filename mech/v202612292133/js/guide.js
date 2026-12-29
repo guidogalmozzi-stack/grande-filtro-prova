@@ -136,7 +136,7 @@ export const STEPS = [
     },
   ),
   {
-    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e base, a tempo fermo. Pagando puoi anche tornare indietro.',
+    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e telaio, a tempo fermo. Pagando puoi anche tornare indietro.',
     enter: (c) => c.api.releaseIn(25),
     ok: true,
     done: () => false,

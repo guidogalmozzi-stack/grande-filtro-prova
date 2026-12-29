@@ -54,6 +54,7 @@ export const BUILDINGS = {
   raffineria: { name: 'Raffineria', size: 3, hp: 700, cost: 200, time: 14, sight: 8 },
   fabbrica: { name: 'Fabbrica', size: 3, hp: 700, cost: 150, time: 12, sight: 8 },
   laboratorio: { name: 'Laboratorio', size: 3, hp: 500, cost: 150, time: 18, sight: 8 },
+  officina: { name: 'Officina', size: 3, hp: 600, cost: 150, time: 14, sight: 8 },
   torretta: {
     name: 'Torretta',
     size: 2,
@@ -115,7 +116,7 @@ export function sightOf(b) {
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
 export const SAVE_VERSION = 5;
-export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'torretta', 'lanciamissili'];
+export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'officina', 'torretta', 'lanciamissili'];
 export const HARV = {
   name: 'Raccoglitore',
   hp: 180,
@@ -129,6 +130,13 @@ export const HARV = {
   time: 8,
   sight: 7,
 };
+// Officina: ripara i robot che le si fermano accanto, pochi alla volta. Rifare tutta la vita costa metà del prezzo
+// del robot (quindi i pesanti di più) e meno del tempo che ci vuole a costruirlo; a metà vita costa la metà.
+export const FIX = { share: 0.5, time: 0.7, slots: 3, reach: 3.2 };
+export function fixCost(u) {
+  const full = u.kind === 'harv' ? HARV.cost : design(u.ch, u.wp, u.mods).cost;
+  return full * FIX.share * (1 - u.hp / u.maxHp);
+}
 export const BUILD_RADIUS = 8; // distanza massima da un proprio edificio
 export const REF_FIELD_RADIUS = 6; // una raffineria si può mettere anche vicino ai cristalli
 export const START_MONEY = 350;
@@ -1025,6 +1033,31 @@ export class Sim {
         }
         return { ok: true };
       }
+      // in officina: ci si va come con un ordine di spostamento e si resta finché non si è riparati
+      case 'fix': {
+        const b = this.byId.get(c.bid);
+        if (!b || b.team !== team || b.type !== 'officina' || !b.done || b.dead) return { ok: false };
+        let k = 0;
+        for (const id of c.ids) {
+          const u = this.byId.get(id);
+          if (!u || u.isB || u.team !== team || u.hp >= u.maxHp) continue;
+          const a = Math.atan2(u.y - b.y, u.x - b.x) + [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8][k % 8],
+            q = b.size / 2 + 1.3 + Math.floor(k / 8);
+          k++;
+          const [x, y] = this.nearestFree(b.x + Math.cos(a) * q, b.y + Math.sin(a) * q);
+          u.path = this._path(u, x, y);
+          u.pi = 0;
+          if (u.kind === 'harv') {
+            u.hs = 'fix';
+            u.fixAt = b.id;
+          } else {
+            u.order = { type: 'fix', x, y, tid: 0, bid: b.id };
+            u.pathFor = 1;
+            u.target = 0;
+          }
+        }
+        return k ? { ok: true, n: k } : { ok: false, reason: 'Nessun robot da riparare' };
+      }
       case 'harvest': {
         const cx = Math.floor(c.x),
           cy = Math.floor(c.y);
@@ -1568,9 +1601,9 @@ export class Sim {
         }
       }
       if (u.order.type !== 'attack') {
-        const acq = u.order.type === 'move' ? W.range : Math.max(W.range + 1.5, 7);
+        const acq = u.order.type === 'move' || u.order.type === 'fix' ? W.range : Math.max(W.range + 1.5, 7);
         let id = this._findTarget(u, acq, W.mult);
-        if (u.aggro && u.order.type !== 'move') {
+        if (u.aggro && u.order.type !== 'move' && u.order.type !== 'fix') {
           // se sto sparando a un edificio inerme (o a niente) e qualcuno mi colpisce da più lontano, rispondo a lui
           const a = this.byId.get(u.aggro),
             cur = id ? this.byId.get(id) : null;
@@ -1614,6 +1647,23 @@ export class Sim {
       if (!this._moveAlong(u, dt)) {
         u.order = { type: 'idle', x: u.x, y: u.y, tid: 0 };
         u.pathFor = 0;
+      }
+      return;
+    }
+    if (ord.type === 'fix') {
+      const b = this.byId.get(ord.bid);
+      if (!b || b.dead || u.hp >= u.maxHp) {
+        u.order = { type: 'idle', x: u.x, y: u.y, tid: 0 };
+        u.pathFor = 0;
+      } else if (this._distTo(u.x, u.y, b) > FIX.reach || (u.path && u.pi < u.path.length)) {
+        if (u.pathFor !== 1 || !u.path || u.pi >= u.path.length) {
+          u.path = this._path(u, ord.x, ord.y);
+          u.pi = 0;
+          u.pathFor = 1;
+        }
+        // in coda accanto all'officina non serve spingere per arrivare al punto esatto
+        if (this._distTo(u.x, u.y, b) > FIX.reach) this._unstick(u);
+        this._moveAlong(u, dt);
       }
       return;
     }
@@ -1736,6 +1786,17 @@ export class Sim {
   _tickHarv(u, dt) {
     u.moving = false;
     switch (u.hs) {
+      case 'fix': {
+        const b = this.byId.get(u.fixAt);
+        if (!b || b.dead || u.hp >= u.maxHp) {
+          u.hs = 'seek';
+          u.path = null;
+        } else if (!this._moveAlong(u, dt) && this._distTo(u.x, u.y, b) > FIX.reach) {
+          u.path = this._path(u, b.x, b.gy + b.size + 1);
+          u.pi = 0;
+        }
+        break;
+      }
       case 'seek': {
         if (u.wait > 0) {
           u.wait -= dt;
@@ -1869,6 +1930,33 @@ export class Sim {
     }
   }
 
+  _workshop(b, T, dt) {
+    let n = 0;
+    b.dry = false;
+    for (const u of this.units) {
+      if (n >= FIX.slots) break;
+      if (u.team !== b.team || u.dead || u.hp >= u.maxHp) continue;
+      if ((u.kind === 'harv' ? u.hs === 'fix' && u.fixAt : u.order.type === 'fix' && u.order.bid) !== b.id) continue;
+      if (this._distTo(u.x, u.y, b) > FIX.reach) continue;
+      n++;
+      const all = u.kind === 'harv' ? HARV : design(u.ch, u.wp, u.mods),
+        heal = Math.min(u.maxHp - u.hp, (u.maxHp * dt) / (all.time * FIX.time)),
+        cost = (all.cost * FIX.share * heal) / u.maxHp;
+      if (T.money < cost) {
+        b.dry = true; // aspettano che arrivi altro cobalto
+        continue;
+      }
+      T.money -= cost;
+      T.stats.spent += cost;
+      u.hp += heal;
+      if (u.hp > u.maxHp - 0.01) {
+        u.hp = u.maxHp;
+        this.ev({ t: 'fixed', id: u.id, team: u.team, x: u.x, y: u.y, kind: u.kind });
+      }
+      u.fixT = this.tick;
+    }
+  }
+
   _tickBuilding(b, dt) {
     const def = BUILDINGS[b.type],
       T = this.teams[b.team];
@@ -1898,6 +1986,7 @@ export class Sim {
         } else b.repair = false;
       }
     }
+    if (b.type === 'officina') this._workshop(b, T, dt);
     if (b.queue.length) {
       const q = b.queue[0];
       q.t += dt;

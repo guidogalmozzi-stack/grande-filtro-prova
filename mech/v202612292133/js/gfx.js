@@ -546,6 +546,38 @@ export function buildingModels() {
     }
     ring.cyl(0, 0.1, 0.22, 5, { p: [0, 0.14, 0], c: 0x9ff3ff, glow: 1 });
     ring.cyl(0.1, 0, 0.22, 5, { p: [0, -0.08, 0], c: 0x9ff3ff, glow: 1 });
+    // ---- officina (3x3): una tettoia aperta con il banco, un braccio che gira e una chiave inglese sul tetto
+    const o = new GB();
+    slab(o, 3);
+    o.box(2.1, 0.05, 1.5, { p: [0, 0.2, 0.42], c: DARK });
+    hazard(o, 2.0, 0, 0.24, 1.2);
+    for (const sx of [-1, 1]) {
+      o.box(0.26, 1.15, 0.26, { p: [sx * 1.08, 0.74, 0.55], c: WHITE });
+      o.box(0.28, 0.16, 0.28, { p: [sx * 1.08, 1.06, 0.55], c: YELLOW });
+      o.box(0.26, 1.15, 1.0, { p: [sx * 1.08, 0.74, -0.6], c: WHITE });
+      o.cyl(0.13, 0.13, 0.5, 8, { p: [sx * 0.72, 0.42, -0.35], c: YELLOW });
+    }
+    o.box(2.0, 1.15, 0.24, { p: [0, 0.74, -1.0], c: LIGHT });
+    o.box(1.5, 0.3, 0.05, { p: [0, 0.95, -0.86], c: 0xffd27a, glow: 0.9 });
+    o.tbox(2.5, 0.2, 2.0, 0.94, 0.9, { p: [0, 1.4, -0.2], team: 1 });
+    // la chiave inglese, coricata sul tetto
+    const K = [0, 0.7, 0];
+    o.box(1.05, 0.09, 0.2, { p: [0, 1.55, -0.2], r: K, c: WHITE });
+    const at = (d, e) => [Math.cos(0.7) * d + Math.sin(0.7) * e, 1.55, -0.2 - Math.sin(0.7) * d + Math.cos(0.7) * e];
+    for (const s of [-1, 1]) {
+      o.box(0.18, 0.1, 0.46, { p: at(s * 0.56, 0), r: K, c: WHITE });
+      for (const e of [-1, 1]) o.box(0.28, 0.1, 0.14, { p: at(s * 0.74, e * 0.17), r: K, c: WHITE });
+    }
+    const arm = new GB();
+    arm.cyl(0.13, 0.17, 0.3, 8, { p: [0, 0.1, 0], c: DARK });
+    arm.box(0.7, 0.1, 0.12, { p: [0.32, 0.25, 0], c: YELLOW });
+    arm.box(0.08, 0.3, 0.08, { p: [0.64, 0.12, 0], c: DARK });
+    arm.box(0.09, 0.07, 0.09, { p: [0.64, -0.06, 0], c: 0x9ff3ff, glow: 1 });
+    M.officina = {
+      body: o.build(),
+      height: 1.7,
+      parts: [{ geo: arm.build(), pivot: [1.08, 1.6, 0.5], kind: 'spin', speed: 0.9 }],
+    };
     M.laboratorio = {
       body: g.build(),
       height: 2.0,

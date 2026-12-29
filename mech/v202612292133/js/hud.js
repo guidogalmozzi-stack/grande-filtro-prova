@@ -9,6 +9,7 @@ import {
   HARV,
   HARV_PER_REF,
   TURRET_LV,
+  fixCost,
   gunOf,
   turretStats,
   isTurret,
@@ -23,7 +24,8 @@ export const designName = (ch, wp) => CHASSIS[ch].short + ' ' + WEAPONS[wp].name
 const B_DESC = {
   raffineria: 'Riceve il cobalto, fa i raccoglitori.',
   fabbrica: 'Costruisce i mech.',
-  laboratorio: 'Apre gli alberi di arma e base.',
+  laboratorio: 'Apre gli alberi di arma e telaio.',
+  officina: 'Ripara i mech danneggiati.',
   torretta: 'Difende la zona dove la metti.',
   lanciamissili: 'Va lontano, ma spara piano.',
 };
@@ -299,7 +301,7 @@ function buildingPanel(b) {
     const tech = sim.teams[ME].tech,
       done = Object.keys(tech);
     if (b.res) sub = RESEARCH[b.res.key].name + ': ' + Math.floor((b.res.t / b.res.time) * 100) + '%';
-    else if (b.done) sub = done.length ? 'Libero: puoi scegliere ancora.' : 'Qui scegli l’arma e la base dei tuoi mech.';
+    else if (b.done) sub = done.length ? 'Libero: puoi scegliere ancora.' : 'Qui scegli l’arma e il telaio dei tuoi mech.';
     if (done.length) body = '<ul class="unl">' + done.slice(-4).map((k) => '<li>' + RESEARCH[k].name + '</li>').join('') + '</ul>';
     if (b.done) main = btn('tree', 'up', 'Alberi', 'gold');
     sig += 'r' + done.length + !!b.res;
@@ -315,6 +317,16 @@ function buildingPanel(b) {
         '</div>';
       sig += 'f' + b.own;
     } else sub += '<br>I mech nuovi vanno alla bandiera.';
+  } else if (b.type === 'officina' && b.done) {
+    const worn = wornUnits(),
+      here = worn.filter((u) => (u.kind === 'harv' ? u.hs === 'fix' && u.fixAt : u.order.type === 'fix' && u.order.bid) === b.id);
+    if (here.length) sub += '<br>' + (b.dry ? 'In attesa di cobalto. ' : '') + 'In riparazione o in arrivo: ' + here.length + '.';
+    sub += worn.length
+      ? '<br>Danneggiati: ' + worn.length + '. Ripararli tutti costa ' + GEM + Math.ceil(worn.reduce((n, u) => n + fixCost(u), 0))
+      : '<br>Nessun robot danneggiato.';
+    sub += '<br>Per mandarne solo alcuni, sceglili e tocca l’officina.';
+    main = btn('fixall', 'fix', 'Ripara i robot', worn.length ? 'gold' : 'off');
+    sig += 'o' + !!worn.length;
   } else if (b.type === 'centro') {
     sub += '<br>Difende la zona. Se cade, la partita è persa.';
   } else if (b.type === 'raffineria' && b.done) {
@@ -345,6 +357,18 @@ function buildingPanel(b) {
       (arm ? 'Sicuro?' : 'Vendi') +
       '</div>';
   return { title, sub, body, row: main + small, sig };
+}
+const wornUnits = () => G.sim.units.filter((u) => u.team === ME && u.hp < u.maxHp);
+export function sendToFix(units, b) {
+  const r = G.sim.cmd(ME, { c: 'fix', ids: units.map((u) => u.id), bid: b.id });
+  if (!r.ok) {
+    note(r.reason || 'Non disponibile', { key: 'fix' });
+    return;
+  }
+  R.marker(b.x, b.y, 'move');
+  snd.play('order');
+  G.stats.orders++;
+  note((r.n > 1 ? r.n + ' robot in officina' : 'In officina') + ': la riparazione costa ' + Math.ceil(units.reduce((n, u) => n + fixCost(u), 0)) + ' di cobalto', { key: 'fix' });
 }
 function refHarv() {
   return G.sim.harvCount(ME) + ' su ' + mine('raffineria').length * HARV_PER_REF;
@@ -422,6 +446,7 @@ $('selinfo').addEventListener('click', (e) => {
     if (a === 'flagown') G.flagMode = b.id;
     else note('Questa fabbrica segue la bandiera comune', { key: 'flag' });
   }
+  else if (a === 'fixall' && b) sendToFix(wornUnits(), b);
   else if (a === 'tree') openTree();
   else if (a === 'up' && b) {
     const r = sim.cmd(ME, { c: 'upgrade', bid: b.id, key: el.dataset.k });
