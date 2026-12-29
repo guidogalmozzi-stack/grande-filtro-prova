@@ -1,6 +1,6 @@
 // Progetto Mech - disegno della scena con three.js (WebGL).
 import * as THREE from '../vendor/three.module.js';
-import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, gunOf, isTurret } from './sim.js';
+import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, gunOf, isTurret } from './sim.js';
 import * as GFX from './gfx.js';
 import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
 
@@ -462,11 +462,17 @@ export class Renderer {
       uniforms: { tex: { value: GFX.decalAtlas() } },
       transparent: true,
       depthWrite: false,
-      vertexShader: `attribute vec4 aPos; attribute vec4 aCol; attribute vec4 aCell; varying vec2 vUv; varying vec4 vCol;
+      vertexShader: `attribute vec4 aPos; attribute vec4 aCol; attribute vec4 aCell; varying vec2 vUv; varying vec4 vCol; varying vec3 vR;
         void main(){ float c = cos(aPos.w), s = sin(aPos.w); vec2 p = position.xz * aPos.z; p = vec2(p.x*c - p.y*s, p.x*s + p.y*c);
           gl_Position = projectionMatrix * viewMatrix * vec4(aPos.x + p.x, aCell.y + 0.04 + aCell.x * 0.004 + p.x * aCell.z + p.y * aCell.w, aPos.y + p.y, 1.0);
-          vec2 cell = vec2(mod(aCell.x, 4.0), floor(aCell.x / 4.0)); vUv = vec2((uv.x + cell.x) * 0.25, (uv.y + 1.0 - cell.y) * 0.5); vCol = aCol; }`,
-      fragmentShader: `uniform sampler2D tex; varying vec2 vUv; varying vec4 vCol; void main(){ float a = texture2D(tex, vUv).a * vCol.a; if (a < 0.01) discard; gl_FragColor = vec4(vCol.rgb, a); }`,
+          vec2 cell = vec2(mod(aCell.x, 4.0), floor(aCell.x / 4.0)); vUv = vec2((uv.x + cell.x) * 0.25, (uv.y + 1.0 - cell.y) * 0.5); vCol = aCol;
+          vR = vec3(position.xz * aPos.z, abs(aCell.x - 4.0) < 0.5 ? aPos.z * 0.5 - 0.25 : 0.0); }`,
+      // vR.z > 0: cerchio della gittata, calcolato in metri così la linea resta sottile a ogni distanza
+      fragmentShader: `uniform sampler2D tex; varying vec2 vUv; varying vec4 vCol; varying vec3 vR; void main(){ float a = texture2D(tex, vUv).a;
+        if (vR.z > 0.0) { float d = length(vR.xy) - vR.z, n = floor(vR.z * 5.0);
+          float dash = smoothstep(0.0, 0.08, abs(fract(atan(vR.y, vR.x) / 6.28318 * n) - 0.5) - 0.16);
+          a = max(d < 0.0 ? 0.07 : 0.0, (1.0 - smoothstep(0.05, 0.1, abs(d))) * dash); }
+        a *= vCol.a; if (a < 0.01) discard; gl_FragColor = vec4(vCol.rgb, a); }`,
     });
     this.decals = new THREE.Mesh(dg, dm);
     this.decals.frustumCulled = false;
@@ -1518,7 +1524,13 @@ export class Renderer {
           }
         else for (let i = 0; i < wheelsOf(u.ch); i++) this.pWheel.add(MECH_M[8 + i], col);
         this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
+        if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + d.h * 0.6, z, 2, C_SPARK, 2.5);
         if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, C_SEL, 0.95, 0);
+        // un solo robot selezionato: il cerchio mostra fin dove spara (le armi da contatto non ce l'hanno)
+        if (this.selection.size === 1 && this.selection.has(u.id) && WEAPONS[u.wp].range > 2) {
+          const reach = design(u.ch, u.wp, u.mods).W.range + (!u.fly && sim.high(u.x, u.y) ? HIGH_RANGE : 0);
+          this._decal(x, z, reach * 2 + 0.5, t * 0.05, C_SEL, 0.85, 4);
+        }
         if (u.hp < u.maxHp || this.selection.has(u.id))
           this._bar(x, d.h + 0.35 + y0 - gy, z, u.hp / u.maxHp, 30 * d.s, 0);
       } else {
@@ -1531,6 +1543,7 @@ export class Renderer {
           if (Math.random() < 0.4) this.dust(fx, fz, 1, 0.4);
         }
         if (!vis) continue;
+        if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + 0.7, z, 2, C_SPARK, 2.5);
         const shake = u.hs === 'load' ? Math.sin(t * 40) * 0.012 : 0;
         mBase(_m1, x, gy + shake, z, -rs.dir);
         this.pHarv.add(_m1, col);

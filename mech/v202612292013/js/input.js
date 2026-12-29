@@ -6,6 +6,7 @@ import { N, BUILDINGS, CHASSIS, WEAPONS } from './sim.js';
 import { $, G, R, snd, ME, canvas, toLocal, note } from './app.js';
 import {
   updateHud,
+  sendToFix,
   selected,
   movePlacing,
   cancelPlacing,
@@ -192,6 +193,16 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
     return;
   }
   lastTap.t = 0;
+  // officina con dei robot scelti: ci vanno a farsi riparare quelli danneggiati
+  if (hit.building && hit.building.team === ME && hit.building.type === 'officina' && hit.building.done) {
+    const worn = [...sel.mechs, ...sel.harv].filter((u) => u.hp < u.maxHp);
+    if (worn.length) {
+      sendToFix(worn, hit.building);
+      updateHud();
+      return;
+    }
+    if (mechIds.length + harvIds.length) note('Non c’è niente da riparare', { key: 'fix' });
+  }
   if (!rightClick && hit.building && hit.building.team === ME) {
     G.sel.clear();
     G.sel.add(hit.building.id);

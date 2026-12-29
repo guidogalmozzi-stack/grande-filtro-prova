@@ -50,6 +50,7 @@ export function skillParams(skill) {
     multi: s >= 0.35, // porta avanti più progetti insieme e non lascia cobalto fermo
     harv: s < 0.2 ? 1 : 2, // raccoglitori per raffineria (efficienza economica)
     scout: s >= 0.1, // usa l'esploratore
+    fix: s >= 0.3, // manda in officina i mech malconci
     defend: s >= 0.08, // richiama l'esercito quando la base è attaccata
     focus: s >= 0.35, // concentra il fuoco sul bersaglio più debole
     smart: s < 0.3 ? 0 : L(0.6, 1.3), // confronta le forze con quelle viste prima di attaccare
@@ -330,7 +331,7 @@ export class AI {
       this.dryAt = now;
     } else if (P.smart && now - (this.dryAt || 0) > 30 && T.money < s.designNow(this.team).cost && this.mine('fabbrica').length) {
       const own = (t) => this.mine(t),
-        b = own('laboratorio')[0] || own('raffineria')[1] || own('fabbrica')[1] || own('lanciamissili')[0] || own('torretta')[0];
+        b = own('officina')[0] || own('laboratorio')[0] || own('raffineria')[1] || own('fabbrica')[1] || own('lanciamissili')[0] || own('torretta')[0];
       if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
     }
     // prossimo edificio
@@ -376,6 +377,7 @@ export class AI {
       )
         wants.push('fabbrica');
     }
+    if (P.fix && !P.mass && fabs.length && refsAll.length && Object.keys(T.tech).length && nMech >= 4 && this.state !== 'defend' && !this.mine('officina', true).length && this.worn(0.6).length > 1) wants.unshift('officina');
     const income = s.harvCount(this.team) > 0 && fields.some((f) => f.total > 0);
     // chi è abile non rimanda all'infinito i potenziamenti per avere un'altra miniera
     if (P.multi && fabs.length && activeRefs > 1 && Object.keys(T.tech).length < now / 110 && this.research(labs, nMech, safe)) return;
@@ -396,6 +398,24 @@ export class AI {
     if (wants.length && !P.multi) return;
     if (this.research(labs, nMech, safe)) return;
     this.upgradeTurrets(tors);
+  }
+
+  // mech sotto una certa quota di vita
+  worn(q) {
+    return this.sim.units.filter((u) => u.team === this.team && u.kind === 'mech' && u.hp < u.maxHp * q);
+  }
+  // fuori dagli scontri i malconci vanno in officina e tornano nell'esercito quando sono a posto
+  mend() {
+    const s = this.sim,
+      b = this.P.fix && this.mine('officina')[0];
+    if (!b || this.state === 'defend' || s.teams[this.team].money < 60) return;
+    // chi è in un'ondata si ritira da solo soltanto se sta per cadere, e solo se l'avversario è abile
+    const busy = (u) => this.state === 'attack' && this.waveIds.has(u.id);
+    const ids = this.worn(0.6)
+      .filter((u) => u.id !== this.scout && u.order.type !== 'fix' && Math.hypot(u.x - b.x, u.y - b.y) < 55 && (busy(u) ? this.skill >= 0.6 && !this.allIn && u.hp < u.maxHp * 0.35 : !u.target))
+      .map((u) => u.id);
+    for (const id of ids) this.waveIds.delete(id);
+    if (ids.length) s.cmd(this.team, { c: 'fix', ids, bid: b.id });
   }
 
   // dove mettere un edificio nuovo (null se non c'è un posto adatto)
@@ -711,7 +731,8 @@ export class AI {
       team = this.team;
     const mechs = s.units.filter((u) => u.team === team && u.kind === 'mech');
     this.scouting(mechs);
-    const all = mechs.filter((u) => u.id !== this.scout);
+    this.mend();
+    const all = mechs.filter((u) => u.id !== this.scout && (u.order.type !== 'fix' || this.state === 'defend'));
     let army = all,
       reserve = [];
     if (this.state === 'attack' || this.state === 'retreat') {
@@ -931,7 +952,7 @@ export class AI {
   pickTarget(cx, cy) {
     const P = this.P,
       known = this.foeKnown(),
-      VAL = { centro: 1.9, raffineria: 1.3, fabbrica: 1.1, laboratorio: 0.8, torretta: 0.3, lanciamissili: 0.4 };
+      VAL = { centro: 1.9, raffineria: 1.3, fabbrica: 1.1, laboratorio: 0.8, officina: 0.7, torretta: 0.3, lanciamissili: 0.4 };
     let best = null,
       bs = -1e9;
     for (const k of known) {

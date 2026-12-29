@@ -305,7 +305,10 @@ function setPaused(p) {
   show('pause', G.menuOpen && playing());
   show('pausebanner', p && !G.menuOpen && playing());
   $('hud').classList.toggle('paused', p && !G.menuOpen);
-  $('pauseBtn').classList.toggle('on', p);
+  // in pausa: tasto verde con il triangolo, cornice dorata attorno al campo
+  $('pauseBtn').classList.toggle('green', p);
+  $('pauseBtn').setAttribute('aria-label', p ? 'Riprendi' : 'Pausa e menu');
+  $('pauseIco').setAttribute('href', p ? '#i-play' : '#i-pause');
   if (p) saveNow();
 }
 function openPause() {
@@ -375,10 +378,14 @@ function gameEvents(events) {
           go,
           ms: 9000,
         });
+      } else if (e.type === 'officina') {
+        note('Officina pronta: scegli un robot danneggiato e tocca l’officina', { good: true, go, ms: 9000 });
       } else note(BUILDINGS[e.type].name + ' pronta', { good: true, go, key: 'built' + e.type });
     } else if (e.t === 'unit') {
       const name = e.kind === 'harv' ? 'Raccoglitore' : designName(e.ch, e.wp);
       note(name + ' pronto', { good: true, go: { x: e.x, y: e.y }, key: 'unit', ms: 3500 });
+    } else if (e.t === 'fixed') {
+      note('Riparazione finita', { good: true, go: { x: e.x, y: e.y }, key: 'fixed', ms: 3000 });
     } else if (e.t === 'upgraded') {
       note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
     } else if (e.t === 'researched') {
@@ -614,6 +621,11 @@ $('guideSkip').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- pulsanti del gioco
 $('pauseBtn').addEventListener('click', () => {
+  snd.play('click');
+  if (G.paused) setPaused(false);
+  else openPause();
+});
+$('bannerMenu').addEventListener('click', () => {
   snd.play('click');
   openPause();
 });
