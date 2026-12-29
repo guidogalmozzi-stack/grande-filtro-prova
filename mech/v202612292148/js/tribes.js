@@ -32,17 +32,23 @@ export const TRIBES = {
   testuggini: {
     name: 'Le Testuggini',
     tag: 'Difese formidabili',
-    text: 'Si chiudono dietro le torri e aspettano. Quando escono sono lente, corazzate e tante.',
+    text: 'Occupano le miniere, piantano una torre accanto a ognuna e aspettano. Escono solo quando sono pronte: lente, corazzate e in venti.',
     color: 0xa8c42e,
     tree: ['pesante', 'cannone', 'fortezza', 'esplosivo'],
     turUp: ['corazza', 'gittata', 'grappolo'],
     mod(P, s) {
-      P.firstAttack *= 1.25;
-      P.wave0 = Math.max(3, R(P.wave0 * 1.4));
-      P.pause *= 1.4;
-      P.labT *= 0.75;
-      P.turrets += 2;
-      P.turretT = 120;
+      // prima si allarga, poi finisce i potenziamenti, poi fa i mech: attacca solo con l'esercito al completo
+      P.settle = P.fort = true;
+      P.maxRefs = R(2 + 4 * s);
+      P.expand = P.scout = true;
+      P.harv = 2;
+      P.armyMax = 20;
+      P.research = 4;
+      P.factories = s < 0.6 ? 2 : s < 0.9 ? 3 : 4;
+      P.firstAttack = P.pause = 0;
+      P.labT = 90;
+      P.turrets = P.maxRefs + 2;
+      P.turretT = 60;
       P.turretLv = Math.max(2, P.turretLv);
     },
   },
@@ -105,7 +111,7 @@ export const TRIBES = {
     tree: ['laser', 'medio', 'elettrico', 'blindata'],
     mod(P) {
       P.expand = true;
-      P.expandT *= 0.75;
+      P.settle = P.scout = true;
       P.maxRefs += 1;
       P.harv = 2;
       P.firstAttack *= 1.35;

@@ -494,6 +494,34 @@ export class Sim {
     return this.inMap(cx, cy) && this.hgt[cy * N + cx] >= 1;
   }
   // gittata in più di chi sta in alto contro chi sta in basso
+  // Le montagne fermano i colpi (gli alberi no). Restituisce fin dove arriva un colpo lungo il segmento, da 0 a 1.
+  // Chi sta in cima a una roccia non è coperto da quella su cui sta; uno spigolo appena sfiorato non conta.
+  // seen: per disegnare il cerchio della gittata, le montagne mai viste non si anticipano
+  shotReach(x0, y0, x1, y1, seen) {
+    const rock = this.rock,
+      d = Math.hypot(x1 - x0, y1 - y0),
+      n = Math.ceil(d / 0.25),
+      on = (x, y) => (this.inMap(Math.floor(x), Math.floor(y)) && rock[Math.floor(y) * N + Math.floor(x)] === ROCK ? 1.5 : 0),
+      a = on(x0, y0),
+      b = seen ? 0 : on(x1, y1);
+    let hit = 0;
+    for (let i = 1; i < n; i++) {
+      const q = (d * i) / n;
+      if (q < a || d - q < b) continue;
+      const cx = Math.floor(x0 + ((x1 - x0) * i) / n),
+        cy = Math.floor(y0 + ((y1 - y0) * i) / n);
+      if (!this.inMap(cx, cy) || rock[cy * N + cx] !== ROCK || (seen && !seen[cy * N + cx])) hit = 0;
+      else if (++hit > 2) return (i - 2) / n;
+    }
+    return 1;
+  }
+  canShoot(s, t) {
+    if (s.fly || t.fly) return true;
+    // di un edificio basta vederne il lato più vicino
+    const x = t.isB ? Math.min(t.gx + t.size, Math.max(t.gx, s.x)) : t.x,
+      y = t.isB ? Math.min(t.gy + t.size, Math.max(t.gy, s.y)) : t.y;
+    return this.shotReach(s.x, s.y, x, y) === 1;
+  }
   _rangeBonus(s, t) {
     return !s.fly && this.high(s.x, s.y) && (t.fly || !this.high(t.x, t.y)) ? HIGH_RANGE : 0;
   }
@@ -1339,8 +1367,11 @@ export class Sim {
     if ((this.tick + u.id) % 20) return;
     if (Math.hypot(u.x - u.ckx, u.y - u.cky) < 0.35) {
       u.stuck++;
-      this._repath(u, u.order.x, u.order.y);
-      u.pathFor = 1;
+      // non a ogni controllo: chi è lento sulle pareti tornerebbe sempre al punto di partenza
+      if (u.stuck % 4 === 1) {
+        this._repath(u, u.order.x, u.order.y);
+        u.pathFor = 1;
+      }
       if (u.stuck > 1) u.slip = this.tick + 40;
     } else u.stuck = 0;
     u.ckx = u.x;
@@ -1404,7 +1435,7 @@ export class Sim {
         d = Math.hypot(e.x - x, e.y - y);
       if (d > range + 0.5 || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[e.armor]) * (e.kind === 'harv' ? 1.6 : 1) * (0.6 + (0.4 * e.hp) / e.maxHp); // meglio finire i feriti
-      if (s < bs) {
+      if (s < bs && this.canShoot(src, e)) {
         bs = s;
         best = e.id;
       }
@@ -1415,7 +1446,7 @@ export class Sim {
         d = this._distTo(x, y, e);
       if (d > range || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[3]) * (BUILDINGS[e.type].gun && e.done ? 1.3 : 2.2);
-      if (s < bs) {
+      if (s < bs && this.canShoot(src, e)) {
         bs = s;
         best = e.id;
       }
@@ -1450,7 +1481,7 @@ export class Sim {
         if (t.kind === 'mech') {
           S.kills++;
           V.lost++;
-        }
+        } else if (this.ais[t.team]) this.ais[t.team].lostHarvester?.(t);
         this.ev({
           t: 'die',
           b: false,
@@ -1627,7 +1658,7 @@ export class Sim {
     if (t) {
       const d = this._distTo(u.x, u.y, t);
       const vis = t.isB || this.visible(u.team, t.x, t.y);
-      if (d <= W.range + this._rangeBonus(u, t) && vis) {
+      if (d <= W.range + this._rangeBonus(u, t) && vis && this.canShoot(u, t)) {
         inRange = true;
         const want = Math.atan2(t.y - u.y, t.x - u.x);
         u.aim = turnTo(u.aim, want, 7 * dt);
@@ -1736,12 +1767,13 @@ export class Sim {
   _pickCrystal(u) {
     // campo preferito se ha ancora cristalli, altrimenti il più vicino non esaurito
     let f = u.field >= 0 ? this.fields[u.field] : null;
-    if (!f || f.total <= 0) {
+    const ai = this.ais[u.team];
+    if (!f || f.total <= 0 || (ai && ai.unsafe?.(f))) {
       const home = this.byId.get(u.home) || this._dropFor(u) || u;
       let bd = 1e9;
       f = null;
       for (const g of this.knownFields(u.team)) {
-        if (g.total <= 0) continue;
+        if (g.total <= 0 || (ai && ai.unsafe?.(g))) continue;
         const d = Math.hypot(g.x - home.x, g.y - home.y) + Math.hypot(g.x - u.x, g.y - u.y) * 0.3;
         if (d < bd) {
           bd = d;
@@ -2043,7 +2075,7 @@ export class Sim {
     if (gun) {
       b.cd -= dt;
       let t = b.target ? this.byId.get(b.target) : null;
-      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y))) t = null;
+      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y) || !this.canShoot(b, t))) t = null;
       if (!t && (this.tick + b.id) % 5 === 0) {
         const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
