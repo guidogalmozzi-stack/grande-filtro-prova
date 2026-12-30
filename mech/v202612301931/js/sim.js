@@ -46,11 +46,11 @@ export const BUILDINGS = {
   centro: {
     name: 'Quartier generale',
     size: 4,
-    hp: 8000, // venti robot potenziati ci mettono da 7 (cannoni) a 20 secondi (missili)
+    hp: 3000,
     cost: 0,
     time: 0,
     sight: 11,
-    gun: { dmg: 24, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
+    gun: { dmg: 12, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
   },
   raffineria: { name: 'Raffineria', size: 3, hp: 700, cost: 200, time: 14, sight: 8 },
   fabbrica: { name: 'Fabbrica', size: 3, hp: 700, cost: 150, time: 12, sight: 8 },
@@ -131,7 +131,7 @@ export function hqStats(mods = []) {
 export function hqNext(b, key) {
   const U = HQ_UP[key],
     n = (b.mods || []).filter((m) => m === key).length;
-  return U && n < U.costs.length ? { cost: U.costs[n], time: U.time + n * 8, lab: n > 0, n } : null;
+  return U && n < U.costs.length ? { cost: U.costs[n], time: U.time + n * 4, lab: n > 0, n } : null;
 }
 export function gunOf(b) {
   if (b.type === 'centro') return hqStats(b.mods).gun;
@@ -455,7 +455,7 @@ export class Sim {
     });
     this.units = copy(d.units);
     this.buildings = copy(d.buildings);
-    // partite salvate quando il quartier generale era più debole: stessa percentuale, vita nuova
+    // partite salvate quando il quartier generale aveva un'altra vita: stessa percentuale
     for (const b of this.buildings)
       if (b.type === 'centro') {
         const L = hqStats(b.mods);
@@ -2127,8 +2127,8 @@ export class Sim {
         b.repair = false;
         this.ev({ t: 'repaired', id: b.id, team: b.team, x: b.x, y: b.y });
       } else {
-        const heal = Math.min(b.maxHp - b.hp, (b.type === 'centro' ? 65 : 25) * dt),
-          cost = heal * (b.type === 'centro' ? 0.08 : 0.2);
+        const heal = Math.min(b.maxHp - b.hp, 25 * dt),
+          cost = heal * 0.2;
         if (T.money >= cost) {
           T.money -= cost;
           b.hp += heal;

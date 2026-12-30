@@ -364,7 +364,7 @@ function buildingPanel(b) {
             off = !nx || b.up || (nx.lab && !lab) || sim.teams[ME].money < nx.cost;
           sig += nx ? (off ? 'x' : 'o') + nx.n : 'm';
           return (
-            '<div class="btn gold pick' + (off ? ' off' : '') + (b.up && b.up.key === k ? ' busy' : '') + '" data-a="up" data-k="' + k + '">' + U.name +
+            '<div class="btn gold pick' + (off ? ' off' : '') + (b.up && b.up.key === k ? ' busy' : '') + '" data-a="up" data-k="' + k + '">' + U.name + (nx && U.costs.length > 1 ? ' ' + nx.n + '/' + U.costs.length : '') +
             '<small>' + (nx ? U.short : 'al massimo') + '</small>' +
             (nx ? '<small>' + (nx.lab && !lab ? 'col laboratorio' : GEM + nx.cost) + '</small>' : '') + '</div>'
           );

@@ -691,15 +691,16 @@ export class AI {
     const s = this.sim,
       T = s.teams[this.team],
       b = this.mine('centro')[0];
-    if (!b || b.up || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 4)) return;
-    const has = (k) => b.mods.includes(k),
+    if (!b || b.up || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 10)) return;
+    const n = (k) => b.mods.filter((m) => m === k).length,
+      has = n,
       hide = String(s.mapId).startsWith('libera:') && this.skill >= 0.5 && !has('invisibile') && s.time < 480,
       like = { gittata: 'gittata', cadenza: 'fuoco', corazza: 'corazza' },
       want = hide
         ? ['invisibile']
         : [...new Set([...(tribeOf(this.tribe).turUp || []).map((k) => like[k]).filter(Boolean), 'vita', 'fuoco', 'corazza', 'gittata', 'ripara'])].filter((k) => hqNext(b, k)),
       lab = s.hasBuilding(this.team, 'laboratorio'),
-      k = want.find((q) => !has(q)) || want[0],
+      k = want.sort((p, q) => n(p) - n(q))[0], // prima ciò che è più indietro
       nx = k && hqNext(b, k);
     if (nx && (lab || !nx.lab) && T.money >= nx.cost + (hide ? 100 : 500)) s.cmd(this.team, { c: 'upgrade', bid: b.id, key: k });
   }
@@ -998,7 +999,7 @@ export class AI {
     const known = this.foeKnown();
     for (const k of known) {
       if (!isTurret(k.type) && k.type !== 'centro') continue;
-      if (Math.hypot(k.x - cx, k.y - cy) < 11) foe += k.type === 'centro' ? 440 : 300;
+      if (Math.hypot(k.x - cx, k.y - cy) < 11) foe += k.type === 'centro' ? 220 + 70 * (k.mods || []).length : 300;
     }
     const ids = army.map((u) => u.id);
     const order = (c, x, y, force) => {
@@ -1200,7 +1201,7 @@ export class AI {
           def += 280 + (this.keen ? 140 * ((o.lvl || 1) - 1) : 0);
           towers++;
         }
-        else if (o.type === 'centro' && d < 7) def += 360;
+        else if (o.type === 'centro' && d < 7) def += 180 + 60 * (o.mods || []).length;
       }
       for (const e of this.seen.values())
         if (e.kind === 'mech' && Math.hypot(e.x - k.x, e.y - k.y) < 11) def += (e.c || designCost(e.ch, e.wp));

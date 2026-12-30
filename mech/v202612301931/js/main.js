@@ -1,4 +1,5 @@
 // Progetto Mech - avvio, partita, salvataggio automatico, menu e guida.
+import './tocco.js'; // prima di tutto: i tocchi sui pulsanti
 import { Sim, TICK, BUILDINGS } from './sim.js';
 import { RESEARCH, HQ_UP } from './albero.js';
 import { AI } from './ai.js';
