@@ -12,9 +12,11 @@ import {
   fixCost,
   gunOf,
   turretStats,
+  hqStats,
+  hqNext,
   isTurret,
 } from './sim.js';
-import { TURRET_UP, RESEARCH } from './albero.js';
+import { TURRET_UP, HQ_UP, RESEARCH } from './albero.js';
 import { openTree, closeTree, renderTree } from './tree.js';
 import { WEAPON_COLORS } from './gfx.js';
 import { $, G, R, snd, ME, hooks, root, jump, ping, note, thumb, fmtTime, css, icon, GEM } from './app.js';
@@ -347,7 +349,29 @@ function buildingPanel(b) {
       : btn('fixall', 'fix', here.length ? 'Ripara altri ' + rest.length : 'Ripara i robot', rest.length ? 'gold' : 'off');
     sig += 'o' + here.length + '/' + rest.length;
   } else if (b.type === 'centro') {
-    sub += '<br>Difende la zona. Se cade, la partita è persa.';
+    const H = hqStats(b.mods),
+      lab = sim.hasBuilding(ME, 'laboratorio'),
+      keys = Object.keys(HQ_UP);
+    if (b.up) sub += '<br>' + HQ_UP[b.up.key].name + ': ' + Math.floor((b.up.t / b.up.time) * 100) + '%';
+    else sub += '<br>' + (H.cloak ? 'Invisibile da lontano, tranne mentre spara.' : 'Se cade, la partita è persa.');
+    sub += '<br>Danni/s <b>' + Math.round(H.gun.dmg / H.gun.cd) + '</b> · Gittata <b>' + String(H.gun.range).replace('.', ',') + '</b>';
+    body =
+      '<div class="hqup">' +
+      keys
+        .map((k) => {
+          const U = HQ_UP[k],
+            nx = hqNext(b, k),
+            off = !nx || b.up || (nx.lab && !lab) || sim.teams[ME].money < nx.cost;
+          sig += nx ? (off ? 'x' : 'o') + nx.n : 'm';
+          return (
+            '<div class="btn gold pick' + (off ? ' off' : '') + (b.up && b.up.key === k ? ' busy' : '') + '" data-a="up" data-k="' + k + '">' + U.name +
+            '<small>' + (nx ? U.short : 'al massimo') + '</small>' +
+            (nx ? '<small>' + (nx.lab && !lab ? 'col laboratorio' : GEM + nx.cost) + '</small>' : '') + '</div>'
+          );
+        })
+        .join('') +
+      '</div>';
+    sig += 'h' + b.mods.length + (b.up ? b.up.key : '');
   } else if (b.type === 'raffineria' && b.done) {
     const n = G.sim.harvAt(b);
     sub +=
@@ -411,6 +435,7 @@ function updateSel() {
   $('allBtn').classList.toggle('on', s.mechs.length > 0 && s.mechs.length === G.sim.mechCount(ME));
   const none = !s.b || G.placing || G.designOpen;
   $('topstack').classList.toggle('low', !none);
+  box.classList.toggle('wide', !none && s.b.type === 'centro'); // sei potenziamenti: serve più posto
   if (none) {
     if (selSig !== '') {
       selSig = '';

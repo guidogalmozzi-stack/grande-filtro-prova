@@ -361,6 +361,6 @@ export function freeMap(id) {
     ponti: w === 2 ? T * 2 + 1 : w ? T + 1 : 0,
     miniere: Math.round(zone * 0.62),
     giro: 1.1,
-    lontane: T > 3 ? 0.4 : T > 2 ? 0.45 : 0.6,
+    lontane: T > 3 ? 0.4 : T > 2 ? 0.45 : 0.5,
   });
 }

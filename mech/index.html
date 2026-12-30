@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612301712/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612301928/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612301712/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612301928/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612301712/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612301928/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612301712/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612301928/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612301712/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612301928/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -123,6 +123,8 @@
   #selinfo .btn svg.i { width: 20px; height: 20px; }
   #selinfo .close { position: absolute; right: 5px; top: 5px; width: 34px; height: 34px; min-width: 0; padding: 0;
     border-radius: 9px; }
+  /* pulsanti piccoli: la zona che sente il dito è più larga del disegno */
+  #selinfo .close::after, #tClose::after { content: ''; position: absolute; inset: -9px; }
   #selinfo .close svg.i { width: 18px; height: 18px; }
   #selinfo .seg { gap: 0; }
   #selinfo .seg .btn { height: 36px; border-radius: 10px 0 0 10px; }
@@ -361,7 +363,7 @@
   #thead { display: flex; gap: 6px; }
   #tTabs { flex: 1; display: flex; gap: 4px; }
   #tTabs .btn { flex: 1; height: 38px; font-size: 18px; padding: 0; }
-  #tClose { height: 38px; min-width: 38px; padding: 0 8px; }
+  #tClose { position: relative; height: 38px; min-width: 38px; padding: 0 8px; }
   #tInfo { margin-top: 9px; flex: 1; min-height: 0; }
   #tInfo b { font: 700 20px/1 var(--title); }
   #tInfo p { margin: 4px 0 0; font: 400 12.5px/1.22 var(--text); padding-left: 13px; position: relative; }
@@ -588,10 +590,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612301712/js/main.js"></script>
+<script type="module" src="v202612301928/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612301712";
+  const mine = "202612301928";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

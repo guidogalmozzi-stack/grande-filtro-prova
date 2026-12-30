@@ -12,6 +12,7 @@ import {
   HARV,
   HARV_PER_REF,
   TURRET_LV,
+  hqNext,
   RESEARCH,
   isTurret,
   designCost,
@@ -19,7 +20,7 @@ import {
   weaponOf,
   makeRng,
 } from './sim.js';
-import { TURRET_UP, MAINS, tipsOf, researchBlock, backOf } from './albero.js';
+import { TURRET_UP, HQ_UP, MAINS, tipsOf, researchBlock, backOf } from './albero.js';
 import { tribeOf } from './tribes.js';
 
 // Dall'abilità ai comportamenti. Nessun vantaggio materiale: solo testa e mano.
@@ -397,7 +398,7 @@ export class AI {
         if (!fabs.length) wants.push('fabbrica');
         if (bare) wants.push('torretta');
         if (activeRefs < wantRefs) wants.push('raffineria');
-        if (!labs.length && now > P.labT) wants.push('laboratorio');
+        if (!labs.length && (now > P.labT || (this.skill >= 0.3 && now > 75 && T.money > 700))) wants.push('laboratorio'); // con il cobalto fermo si studia subito
         if (tors.length < wantTurrets) wants.push('torretta');
         if (fabs.length && fabs.length < P.factories && Object.keys(T.tech).length > 1 && T.money > 300) wants.push('fabbrica');
       }
@@ -453,6 +454,7 @@ export class AI {
     if (wants.length && !P.multi && !P.settle) return;
     if (this.research(labs, nMech, safe)) return;
     this.upgradeTurrets(tors);
+    this.upgradeHQ(nMech);
   }
 
   // miniera (o strada per arrivarci) sotto tiro: per un po' i raccoglitori non ci tornano, tranne che in quella di
@@ -681,6 +683,50 @@ export class AI {
     for (const e of this.seen.values()) if (e.ch === 'volante') air++;
     const a = w.lanciamissili + (this.skill > 0.3 ? air * 0.6 : 0);
     return this.rng() * (w.torretta + a) < a ? 'lanciamissili' : 'torretta';
+  }
+
+  // Quartier generale: chi è ricco lo rinforza. Sui campi a caso (partite libere) per prima cosa chi è abile si nasconde;
+  // poi secondo lo stile della tribù. Prima vengono sempre esercito, miniere e ricerche.
+  upgradeHQ(nMech) {
+    const s = this.sim,
+      T = s.teams[this.team],
+      b = this.mine('centro')[0];
+    if (!b || b.up || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 4)) return;
+    const has = (k) => b.mods.includes(k),
+      hide = String(s.mapId).startsWith('libera:') && this.skill >= 0.5 && !has('invisibile') && s.time < 480,
+      like = { gittata: 'gittata', cadenza: 'fuoco', corazza: 'corazza' },
+      want = hide
+        ? ['invisibile']
+        : [...new Set([...(tribeOf(this.tribe).turUp || []).map((k) => like[k]).filter(Boolean), 'vita', 'fuoco', 'corazza', 'gittata', 'ripara'])].filter((k) => hqNext(b, k)),
+      lab = s.hasBuilding(this.team, 'laboratorio'),
+      k = want.find((q) => !has(q)) || want[0],
+      nx = k && hqNext(b, k);
+    if (nx && (lab || !nx.lab) && T.money >= nx.cost + (hide ? 100 : 500)) s.cmd(this.team, { c: 'upgrade', bid: b.id, key: k });
+  }
+
+  // Ha visto tutta la mappa ma non il quartier generale: può essere invisibile. Si passa di persona in ogni riquadro
+  // dove non si è ancora stati, cominciando da vicino a ciò che si conosce del nemico.
+  hunt(from) {
+    const s = this.sim,
+      Q = 9,
+      reach = s.map.reach,
+      near = this.enemyGuess || from;
+    if (!this.been) this.been = {};
+    let best = null,
+      bs = 1e9;
+    for (let y = Math.floor(Q / 2); y < N; y += Q)
+      for (let x = Math.floor(Q / 2); x < N; x += Q) {
+        const [px, py] = s.nearestFree(x + 0.5, y + 0.5);
+        if (this.been[x + ',' + y] || Math.hypot(px - x, py - y) > 5 || (reach && !reach[Math.floor(py) * N + Math.floor(px)])) continue;
+        const v = Math.hypot(px - near.x, py - near.y) + Math.hypot(px - from.x, py - from.y) * 0.7 - Math.hypot(px - this.home.x, py - this.home.y) * 0.3;
+        if (v < bs) {
+          bs = v;
+          best = { x: px, y: py, k: x + ',' + y };
+        }
+      }
+    if (best) this.been[best.k] = 1;
+    else this.been = {};
+    return best;
   }
 
   upgradeTurrets(tors) {
@@ -952,7 +998,7 @@ export class AI {
     const known = this.foeKnown();
     for (const k of known) {
       if (!isTurret(k.type) && k.type !== 'centro') continue;
-      if (Math.hypot(k.x - cx, k.y - cy) < 11) foe += k.type === 'centro' ? 220 : 300;
+      if (Math.hypot(k.x - cx, k.y - cy) < 11) foe += k.type === 'centro' ? 440 : 300;
     }
     const ids = army.map((u) => u.id);
     const order = (c, x, y, force) => {
@@ -1094,11 +1140,11 @@ export class AI {
           tgt = this.enemyGuess;
           if (!tgt) {
             if (this.wander && at(this.wander, 7)) this.wander = null;
-            if (!this.wander) this.wander = this.unexplored(true) || { x: N / 2, y: N / 2 };
+            if (!this.wander) this.wander = this.unexplored(true) || this.hunt({ x: cx, y: cy }) || { x: N / 2, y: N / 2 };
             tgt = this.wander;
           } else if (s.visible(team, tgt.x, tgt.y) && at(tgt, 7)) {
             const known = s.knownFields(this.team),
-              f = this.unexplored() || known[this.fieldI++ % known.length] || this.home;
+              f = this.unexplored() || this.hunt({ x: cx, y: cy }) || known[this.fieldI++ % known.length] || this.home;
             this.wander = { x: f.x, y: f.y };
           }
           if (this.wander) {
@@ -1154,7 +1200,7 @@ export class AI {
           def += 280 + (this.keen ? 140 * ((o.lvl || 1) - 1) : 0);
           towers++;
         }
-        else if (o.type === 'centro' && d < 7) def += 180;
+        else if (o.type === 'centro' && d < 7) def += 360;
       }
       for (const e of this.seen.values())
         if (e.kind === 'mech' && Math.hypot(e.x - k.x, e.y - k.y) < 11) def += (e.c || designCost(e.ch, e.wp));

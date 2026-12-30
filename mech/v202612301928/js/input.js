@@ -340,7 +340,7 @@ function firstFinger(p) {
         startBox(p);
         note('Trascina per selezionare un gruppo', { key: 'sel' });
       }
-    }, 380);
+    }, 450);
   }
 }
 // A volte il telefono non avvisa che un dito si è alzato. Quel dito "fantasma" faceva credere che ce ne fossero
@@ -397,6 +397,8 @@ canvas.addEventListener('pointerdown', (e) => {
     y: l.y,
     sx: l.x,
     sy: l.y,
+    cam: [R.cam.x, R.cam.z],
+    t0: e.timeStamp, // quando il dito è sceso davvero, anche se il telefono era occupato
     t: performance.now(),
     last: performance.now(),
     mouse: e.pointerType === 'mouse',
@@ -411,6 +413,7 @@ canvas.addEventListener('pointerdown', (e) => {
   else if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     mode = 'pinch';
+    a.two = b.two = true;
     $('boxsel').classList.add('hidden');
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
   }
@@ -469,6 +472,19 @@ function pointerEnd(e, cancelled) {
   if (!p) return;
   ptrs.delete(e.pointerId);
   clearTimeout(longT);
+  const held = e.timeStamp - p.t0,
+    slid = Math.hypot(p.x - p.sx, p.y - p.sy);
+  // tocco svelto col dito che scivola un po', oppure lento ma fermo: sono tocchi, non trascinamenti né riquadri
+  if (p.touch && !p.two && !cancelled && ((mode === 'pan' && held < 300 && slid < 28) || (mode === 'box' && held < 750 && slid < 8))) {
+    $('boxsel').classList.add('hidden');
+    // la visuale torna dov'era quando il dito è sceso: conta quello che c'era lì sotto
+    if (mode === 'pan') {
+      [R.cam.x, R.cam.z] = p.cam;
+      R._camera();
+      [p.x, p.y] = [p.sx, p.sy];
+    }
+    mode = 'tap';
+  }
   if ((mode === 'tap' || mode === 'flag') && !cancelled)
     tap(p.x, p.y, p.mouse, false, e.shiftKey, e.timeStamp);
   else if (mode === 'rtap' && !cancelled) tap(p.x, p.y, true, true, false);

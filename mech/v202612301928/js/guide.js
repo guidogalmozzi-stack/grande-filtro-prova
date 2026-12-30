@@ -142,7 +142,7 @@ export const STEPS = [
     done: () => false,
   },
   {
-    text: "Ora tocca a te: costruisci un esercito, selezionalo con <b>Tutti</b> e distruggi il <b>quartier generale</b> nemico, dall'altra parte della mappa.",
+    text: "Ora tocca a te: distruggi il <b>quartier generale</b> nemico, dall'altra parte della mappa. È molto resistente: prima migliora arma e telaio con <b>Potenzia</b>, poi attacca con <b>Tutti</b> quando hai almeno 15 mech.",
     enter: (c) => c.api.showEnemySide(),
     ok: true,
     done: () => false,

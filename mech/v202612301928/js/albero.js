@@ -142,5 +142,16 @@ export const TURRET_UP = {
     grappolo: { name: 'Grappolo', pro: 'Danni ad area', short: 'Area', splash: [1.2, 0.3] }, // si somma: la seconda volta l'area cresce
   },
 };
+// Potenziamenti del quartier generale: cari e forti, uno alla volta. costs: prezzo del primo passo, del secondo…
+// Il secondo passo di ognuno vuole il laboratorio.
+export const HQ_UP = {
+  vita: { name: 'Struttura', short: 'vita +50%', costs: [500, 750], time: 20, hp: 0.5 },
+  corazza: { name: 'Corazza', short: 'danni −25%', costs: [500, 750], time: 20, arm: 0.75 },
+  fuoco: { name: 'Fuoco', short: 'danni +60%', costs: [450, 700], time: 18, dmg: 1.6 },
+  gittata: { name: 'Gittata', short: '+3', costs: [450, 700], time: 18, range: 3 },
+  ripara: { name: 'Autoriparazione', short: 'da solo', costs: [400], time: 16, heal: 40 },
+  invisibile: { name: 'Invisibilità', short: 'da lontano', costs: [500], time: 16 },
+};
+export const HQ_CLOAK = 6.5; // invisibile: lo si scopre solo da così vicino (dal suo centro), o mentre spara
 // in più, a ogni potenziamento qualunque sia
 export const TURRET_STEP = { dmg: 1.2, hp: 1.2 };

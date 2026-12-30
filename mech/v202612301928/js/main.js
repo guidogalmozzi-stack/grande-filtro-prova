@@ -1,6 +1,7 @@
 // Progetto Mech - avvio, partita, salvataggio automatico, menu e guida.
+import './tocco.js'; // prima di tutto: i tocchi sui pulsanti
 import { Sim, TICK, BUILDINGS } from './sim.js';
-import { RESEARCH } from './albero.js';
+import { RESEARCH, HQ_UP } from './albero.js';
 import { AI } from './ai.js';
 import { LEVELS, rivals } from './levels.js';
 import * as libera from './libera.js';
@@ -202,6 +203,7 @@ function startMatch(level, saved) {
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
+    if (L.tutorial) sim.weakHQ(1, 0.5); // partite cominciate prima di questa regola
     G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
     G.guide = x.guide || null;
     G.releaseAt = x.releaseAt === undefined ? -1 : x.releaseAt;
@@ -210,6 +212,8 @@ function startMatch(level, saved) {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
+    // livello guidato: il quartier generale nemico ha metà vita, per chi non sa ancora potenziare l'esercito
+    if (L.tutorial) sim.weakHQ(1, 0.5);
     rivals(L).forEach(({ tribe, skill, keen }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
@@ -407,7 +411,7 @@ function gameEvents(events) {
     } else if (e.t === 'repaired') {
       note(e.dry ? 'Cobalto finito: riparazione interrotta' : 'Edificio riparato', { good: !e.dry, alert: !!e.dry, go: { x: e.x, y: e.y }, key: 'fixed', ms: 3000 });
     } else if (e.t === 'upgraded') {
-      note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
+      note(e.type === 'centro' ? 'Quartier generale potenziato: ' + HQ_UP[e.key].name.toLowerCase() : 'Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
     } else if (e.t === 'researched') {
       const R = RESEARCH[e.key];
       note(R.name + ': ricerca finita. Vale per i mech che costruisci da adesso', { good: true, go: { x: e.x, y: e.y }, ms: 7000 });

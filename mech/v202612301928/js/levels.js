@@ -15,8 +15,8 @@ export const LEVELS = [
   V('Primo contatto', 'altopiano', 0.04, 'frontiera', 'Impara a comandare, su un altopiano aperto.', {
     tutorial: true,
   }),
-  V('Il canyon', 'canyon', 0.145, 'frontiera', 'Un muro di roccia con tre passaggi stretti.'),
-  V('Cuore di cobalto', 'cuore', 0.195, 'frontiera', 'Poco cobalto a casa, molto di più altrove: va cercato.'),
+  V('Il canyon', 'canyon', 0.08, 'frontiera', 'Un muro di roccia con tre passaggi stretti.'),
+  V('Cuore di cobalto', 'cuore', 0.155, 'frontiera', 'Poco cobalto a casa, molto di più altrove: va cercato.'),
   V('Il fiume', 'fiume', 0.51, 'vespe', 'Due ponti, alle due estremità: difendine uno, attacca dall’altro.'),
   V('Boschi vecchi', 'boschi', 0.77, 'lame', 'Tre strade: quella in mezzo è la più corta, ricca e strettissima.'),
   V('La rocca', 'rocca', 0.16, 'testuggini', 'Un’altura al centro: da lassù si vede e si spara più lontano.'),

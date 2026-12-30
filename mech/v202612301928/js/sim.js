@@ -3,7 +3,7 @@
 // Deterministica: stesso seme e stessi comandi = stessa partita.
 
 import { N, buildMap, setSize } from './maps.js';
-import { RESEARCH, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
+import { RESEARCH, HQ_UP, HQ_CLOAK, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
 export { N, buildMap, setSize, RESEARCH };
 export const TICK = 0.05; // secondi per passo di simulazione
 export const CAP = 20; // limite di mech per squadra, uguale per tutte le basi
@@ -46,11 +46,11 @@ export const BUILDINGS = {
   centro: {
     name: 'Quartier generale',
     size: 4,
-    hp: 3000,
+    hp: 8000, // venti robot potenziati ci mettono da 7 (cannoni) a 20 secondi (missili)
     cost: 0,
     time: 0,
     sight: 11,
-    gun: { dmg: 12, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
+    gun: { dmg: 24, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
   },
   raffineria: { name: 'Raffineria', size: 3, hp: 700, cost: 200, time: 14, sight: 8 },
   fabbrica: { name: 'Fabbrica', size: 3, hp: 700, cost: 150, time: 12, sight: 8 },
@@ -106,7 +106,35 @@ export function turretStats(type, mods = []) {
   memoT.set(key, r);
   return r;
 }
+// quartier generale con i suoi potenziamenti: vita, arma, parte dei danni che passa, vita ripresa al secondo
+export function hqStats(mods = []) {
+  const key = 'centro+' + mods.join('+');
+  let r = memoT.get(key);
+  if (r) return r;
+  const g = { ...BUILDINGS.centro.gun };
+  r = { hp: 1, gun: g, arm: 1, heal: 0, cloak: false };
+  for (const m of mods) {
+    const U = HQ_UP[m];
+    r.hp += U.hp || 0;
+    r.arm *= U.arm || 1;
+    r.heal += U.heal || 0;
+    g.dmg *= U.dmg || 1;
+    g.range += U.range || 0;
+    if (m === 'invisibile') r.cloak = true;
+  }
+  r.hp *= BUILDINGS.centro.hp;
+  g.dmg = Math.round(g.dmg);
+  memoT.set(key, r);
+  return r;
+}
+// prossimo passo di un potenziamento del quartier generale: prezzo, tempo, laboratorio (null: già al massimo)
+export function hqNext(b, key) {
+  const U = HQ_UP[key],
+    n = (b.mods || []).filter((m) => m === key).length;
+  return U && n < U.costs.length ? { cost: U.costs[n], time: U.time + n * 8, lab: n > 0, n } : null;
+}
 export function gunOf(b) {
+  if (b.type === 'centro') return hqStats(b.mods).gun;
   if (isTurret(b.type)) return turretStats(b.type, b.mods).gun;
   return BUILDINGS[b.type].gun || null;
 }
@@ -386,6 +414,13 @@ export class Sim {
       ais: this.ais.map((a) => (a && a.save ? a.save() : null)),
     };
   }
+  weakHQ(team, k) {
+    const b = this.buildings.find((q) => q.team === team && q.type === 'centro');
+    if (!b || b.weak) return;
+    b.weak = k;
+    b.hp *= k;
+    b.maxHp *= k;
+  }
   _restore(d) {
     if (!d || d.v !== SAVE_VERSION || d.map !== this.mapId) throw new Error('salvataggio non compatibile');
     this.rng.set(d.rng);
@@ -427,6 +462,12 @@ export class Sim {
     });
     this.units = copy(d.units);
     this.buildings = copy(d.buildings);
+    // partite salvate quando il quartier generale era più debole: stessa percentuale, vita nuova
+    for (const b of this.buildings)
+      if (b.type === 'centro') {
+        const L = { hp: hqStats(b.mods).hp * (b.weak || 1) };
+        if (b.maxHp !== L.hp) [b.hp, b.maxHp] = [(b.hp / b.maxHp) * L.hp, L.hp];
+      }
     this.projectiles = copy(d.projectiles);
     for (const u of this.units) this.byId.set(u.id, u);
     for (const b of this.buildings) {
@@ -1157,11 +1198,12 @@ export class Sim {
       }
       case 'upgrade': {
         const b = this.byId.get(c.bid);
-        if (!b || !b.isB || b.team !== team || !isTurret(b.type) || !b.done) return { ok: false };
+        const hq = b && b.type === 'centro';
+        if (!b || !b.isB || b.team !== team || !(hq || isTurret(b.type)) || !b.done) return { ok: false };
         if (b.up) return { ok: false, reason: 'Potenziamento già in corso' };
-        const L = TURRET_LV[b.type][b.lvl];
+        const L = hq ? hqNext(b, c.key) : TURRET_LV[b.type][b.lvl];
         if (!L) return { ok: false, reason: 'Livello massimo raggiunto' };
-        if (!TURRET_UP[b.type][c.key]) return { ok: false, reason: 'Scegli che cosa potenziare' };
+        if (!hq && !TURRET_UP[b.type][c.key]) return { ok: false, reason: 'Scegli che cosa potenziare' };
         if (L.lab && !this.hasBuilding(team, 'laboratorio'))
           return { ok: false, reason: 'Serve il Laboratorio' };
         if (T.money < L.cost) return { ok: false, reason: 'Cobalto insufficiente' };
@@ -1475,6 +1517,7 @@ export class Sim {
 
   _damage(t, amount, srcTeam, src) {
     if (t.dead || t.hp <= 0) return;
+    if (t.type === 'centro') amount *= hqStats(t.mods).arm;
     t.hp -= amount;
     t.hurtT = this.tick;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
@@ -2091,8 +2134,8 @@ export class Sim {
         b.repair = false;
         this.ev({ t: 'repaired', id: b.id, team: b.team, x: b.x, y: b.y });
       } else {
-        const heal = Math.min(b.maxHp - b.hp, 25 * dt),
-          cost = heal * 0.2;
+        const heal = Math.min(b.maxHp - b.hp, (b.type === 'centro' ? 65 : 25) * dt),
+          cost = heal * (b.type === 'centro' ? 0.08 : 0.2);
         if (T.money >= cost) {
           T.money -= cost;
           b.hp += heal;
@@ -2149,12 +2192,13 @@ export class Sim {
         b.mods = [...(b.mods || []), b.up.key];
         b.up = null;
         b.lvl++;
-        const L = turretStats(b.type, b.mods);
+        const L = b.type === 'centro' ? hqStats(b.mods) : turretStats(b.type, b.mods);
         b.hp += L.hp - b.maxHp;
         b.maxHp = L.hp;
-        this.ev({ t: 'upgraded', id: b.id, team: b.team, x: b.x, y: b.y, lvl: b.lvl });
+        this.ev({ t: 'upgraded', id: b.id, team: b.team, x: b.x, y: b.y, lvl: b.lvl, key: b.mods[b.mods.length - 1], type: b.type });
       }
     }
+    if (b.type === 'centro' && b.hp < b.maxHp && b.mods.length) b.hp = Math.min(b.maxHp, b.hp + hqStats(b.mods).heal * dt);
     const gun = gunOf(b);
     if (gun) {
       b.cd -= dt;
@@ -2224,6 +2268,7 @@ export class Sim {
   // un nemico si vede davvero adesso: di un edificio basta vederne un pezzo
   _sees(team, t) {
     if (!t.isB) return this.visible(team, t.x, t.y) || !!(t.fly && t.seenBy & (1 << team));
+    if (t.hid !== undefined && t.hid & (1 << team)) return false; // quartier generale invisibile
     const vis = this.teams[team].vis;
     for (let y = t.gy; y < t.gy + t.size; y++) for (let x = t.gx; x < t.gx + t.size; x++) if (vis[y * N + x]) return true;
     return false;
@@ -2263,6 +2308,17 @@ export class Sim {
       for (const T of this.teams) {
         const near = (o, r) => !this.foes(o.team, T.id) && (o.x - e.x) ** 2 + (o.y - e.y) ** 2 < r * r;
         if (this.units.some((u) => u.kind === 'mech' && near(u, mechSight(u))) || this.buildings.some((b) => b.done && near(b, sightOf(b)))) e.seenBy |= 1 << T.id;
+      }
+    }
+    // quartier generale invisibile: lo scopre solo chi gli arriva vicino, o chi lo guarda mentre spara
+    for (const b of this.buildings) {
+      if (b.type !== 'centro') continue;
+      b.hid = 0;
+      if (!hqStats(b.mods).cloak || this.time - b.lastShot < 3) continue;
+      for (const T of this.teams) {
+        if (!this.foes(T.id, b.team)) continue;
+        const near = (o) => !this.foes(o.team, T.id) && Math.hypot(o.x - b.x, o.y - b.y) < HQ_CLOAK;
+        if (!this.units.some((u) => u.kind === 'mech' && near(u)) && !this.buildings.some(near)) b.hid |= 1 << T.id;
       }
     }
     for (const b of this.buildings) {

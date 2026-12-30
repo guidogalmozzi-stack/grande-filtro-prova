@@ -1,6 +1,7 @@
 // Progetto Mech - disegno della scena con three.js (WebGL).
 import * as THREE from '../vendor/three.module.js';
 import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, gunOf, isTurret } from './sim.js';
+import { HQ_CLOAK } from './albero.js';
 import * as GFX from './gfx.js';
 import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
 
@@ -1775,6 +1776,8 @@ export class Renderer {
             );
         }
       }
+      // il proprio quartier generale invisibile: un cerchio mostra da quanto vicino bisogna arrivare per scoprirlo
+      if (b.type === 'centro' && b.team === me && b.mods.includes('invisibile') && this.selection.has(b.id)) this._decal(b.x, b.y, HQ_CLOAK * 2, t * 0.2, C_MOVE, 0.7, 0);
       if (this.selection.has(b.id)) {
         this._decal(b.x, b.y, b.size * 1.12, 0, C_SEL, 0.9, 5);
         const gun = gunOf(b);
@@ -2239,6 +2242,9 @@ function remembered(k) {
   return { ...k, isB: true, hp: 1, maxHp: 1, done: k.done !== false, progress: k.progress ?? 1, aim: k.aim || 0, queue: [], up: null, res: null };
 }
 function mkey(b) {
+  // quartier generale: cannone più grosso con fuoco e gittata, piastre con vita e corazza
+  if (b.type === 'centro' && b.mods && b.mods.length)
+    return 'centro' + (b.mods.some((m) => m === 'fuoco' || m === 'gittata') ? 'G' : '') + (b.mods.some((m) => m === 'vita' || m === 'corazza') ? 'A' : '');
   return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }
 
