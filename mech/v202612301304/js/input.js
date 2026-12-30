@@ -41,7 +41,7 @@ export function pick(x, y, mouse) {
     bestD = 0;
   for (const u of sim.units) {
     const foe = sim.foes(u.team, ME);
-    if (u.team !== ME && !R.seen(u.x, u.y)) continue;
+    if (u.team !== ME && !R.sees(u)) continue;
     R.worldToScreen(u.x, u.y, 0.6 + R.unitY(u) - R.groundY(u.x, u.y), _sp);
     const d = Math.hypot(_sp.x - x, _sp.y - y);
     const lim = foe && armed ? reach * 1.3 : reach;

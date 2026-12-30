@@ -153,7 +153,7 @@ export class Minimap {
         square(ctx, x, y, g.size * 2.2, TEAM_CSS[g.team]);
       }
     for (const u of sim.units) {
-      if (u.team !== ME && fog && !T.vis[Math.floor(u.y) * N + Math.floor(u.x)]) continue;
+      if (u.team !== ME && fog && !sim._sees(ME, u)) continue;
       const [x, y] = pos(u.x, u.y);
       ctx.fillStyle = u.team === ME ? (G.sel.has(u.id) ? '#ffffff' : '#7cc4ff') : TEAM_CSS[u.team];
       ctx.fillRect(x - 2.5, y - 2.5, 5, 5);

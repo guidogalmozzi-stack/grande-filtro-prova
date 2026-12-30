@@ -112,7 +112,7 @@ export function gunOf(b) {
 }
 export function sightOf(b) {
   const g = gunOf(b);
-  return g ? Math.max(BUILDINGS[b.type].sight, g.range + 1) : BUILDINGS[b.type].sight;
+  return g ? Math.max(BUILDINGS[b.type].sight, g.range + SEE_MORE) : BUILDINGS[b.type].sight;
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
@@ -129,7 +129,7 @@ export const HARV = {
   loadT: 4.0,
   unloadT: 1.2,
   time: 8,
-  sight: 7,
+  sight: 1.5, // guida e basta: vede solo dove passa, non esplora
 };
 // Officina: ripara i robot che le si fermano accanto, pochi alla volta. Rifare tutta la vita costa metà del prezzo
 // del robot (quindi i pesanti di più) e meno del tempo che ci vuole a costruirlo; a metà vita costa la metà.
@@ -141,11 +141,11 @@ export function fixCost(u) {
 export const BUILD_RADIUS = 8; // distanza massima da un proprio edificio
 export const REF_FIELD_RADIUS = 6; // una raffineria si può mettere anche vicino ai cristalli
 export const START_MONEY = 350;
-export const MECH_SIGHT = 9;
-// chi allunga la gittata allunga anche la vista, e vede sempre un po' più in là di dove spara
+export const MECH_SIGHT = 7; // vista minima, per chi combatte da vicino
+export const SEE_MORE = 2; // si vede sempre un po' più in là di dove si spara
+// la vista dipende dalla gittata: chi spara lontano esplora anche più lontano
 export function mechSight(u) {
-  const range = design(u.ch, u.wp, u.mods).W.range;
-  return Math.max(MECH_SIGHT + Math.max(0, range - WEAPONS[u.wp].range), range + 1);
+  return Math.max(MECH_SIGHT, design(u.ch, u.wp, u.mods).W.range + SEE_MORE);
 }
 export const HIGH_RANGE = 1.5; // gittata in più per chi spara dall'alto verso il basso
 export const HIGH_SIGHT = 2; // vista in più dall'alto
@@ -1311,9 +1311,9 @@ export class Sim {
       cky: y,
       stuck: 0,
     };
-    // campo più vicino alla raffineria
+    // campo più vicino alla raffineria, fra quelli già scoperti
     let bd = 1e9;
-    for (const f of this.fields) {
+    for (const f of this.knownFields(ref.team)) {
       const d = Math.hypot(f.x - ref.x, f.y - ref.y);
       if (d < bd && f.total > 0) {
         bd = d;
@@ -1438,12 +1438,11 @@ export class Sim {
       hi = !src.fly && this.high(x, y);
     let best = 0,
       bs = 1e9;
-    const vis = this.teams[team].vis;
     for (const e of this.units) {
       if (!this.foes(e.team, team) || !mult[e.armor]) continue;
       const range = reach + (hi && (e.fly || !this.high(e.x, e.y)) ? HIGH_RANGE : 0),
         d = Math.hypot(e.x - x, e.y - y);
-      if (d > range + 0.5 || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
+      if (d > range + 0.5 || !this._sees(team, e)) continue;
       const s = ((d + 1.5) / mult[e.armor]) * (e.kind === 'harv' ? 1.6 : 1) * (0.6 + (0.4 * e.hp) / e.maxHp); // meglio finire i feriti
       if (s < bs && this.canShoot(src, e)) {
         bs = s;
@@ -1454,7 +1453,7 @@ export class Sim {
       if (!this.foes(e.team, team)) continue;
       const range = reach + (hi && !this.high(e.x, e.y) ? HIGH_RANGE : 0),
         d = this._distTo(x, y, e);
-      if (d > range || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
+      if (d > range || !this._sees(team, e)) continue;
       const s = ((d + 1.5) / mult[3]) * (BUILDINGS[e.type].gun && e.done ? 1.3 : 2.2);
       if (s < bs && this.canShoot(src, e)) {
         bs = s;
@@ -1666,7 +1665,7 @@ export class Sim {
             !a ||
             a.dead ||
             !W.mult[a.armor] ||
-            !(a.isB || this.visible(u.team, a.x, a.y)) ||
+            !(a.isB || this._sees(u.team, a)) ||
             Math.hypot(a.x - u.x, a.y - u.y) > 13
           )
             u.aggro = 0;
@@ -1680,7 +1679,7 @@ export class Sim {
     let inRange = false;
     if (t) {
       const d = this._distTo(u.x, u.y, t);
-      const vis = t.isB || this.visible(u.team, t.x, t.y);
+      const vis = this._sees(u.team, t);
       if (d <= W.range + this._rangeBonus(u, t) && vis && this.canShoot(u, t)) {
         inRange = true;
         const want = Math.atan2(t.y - u.y, t.x - u.x);
@@ -1848,8 +1847,9 @@ export class Sim {
     }
     let best = -1,
       bs = 1e9;
+    const ex = this.teams[u.team].explored; // di una miniera si raccoglie solo la parte già vista
     for (const i of f.cells) {
-      if (this.crystal[i] <= 0) continue;
+      if (this.crystal[i] <= 0 || !ex[i]) continue;
       const cx = i % N,
         cy = (i / N) | 0;
       let open = false;
@@ -1869,7 +1869,7 @@ export class Sim {
     if (best < 0) {
       // nessuna cella col bordo libero (non dovrebbe succedere): prendi la prima non vuota
       for (const i of f.cells)
-        if (this.crystal[i] > 0) {
+        if (this.crystal[i] > 0 && ex[i]) {
           best = i;
           break;
         }
@@ -2143,7 +2143,7 @@ export class Sim {
     if (gun) {
       b.cd -= dt;
       let t = b.target ? this.byId.get(b.target) : null;
-      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y) || !this.canShoot(b, t))) t = null;
+      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this._sees(b.team, t) || !this.canShoot(b, t))) t = null;
       if (!t && (this.tick + b.id) % 5 === 0) {
         const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
@@ -2158,35 +2158,73 @@ export class Sim {
     }
   }
 
+  // Le celle che si vedono da un punto. Il terreno non cambia mai, quindi ogni punto si calcola una volta sola.
+  // Le montagne coprono ciò che hanno dietro (come per i colpi; il loro fianco si vede), gli alberi no; chi vola guarda
+  // da sopra. Dal basso non si vede che cosa c'è su un altopiano, tranne il ciglio più vicino.
+  _view(x, y, r, up, fly) {
+    const X = Math.min(N - 1, Math.max(0, Math.floor(x))),
+      Y = Math.min(N - 1, Math.max(0, Math.floor(y)));
+    if (up) r += HIGH_SIGHT;
+    const key = (Y * N + X) * 4 + (up ? 1 : 0) + (fly ? 2 : 0) + '/' + r.toFixed(2),
+      memo = (this._views ||= new Map());
+    let out = memo.get(key);
+    if (out) return out;
+    const { rock, hgt } = this,
+      px = X + 0.5,
+      py = Y + 0.5,
+      onRock = rock[Y * N + X] === ROCK,
+      R = Math.ceil(r),
+      list = [];
+    const hidden = (cx, cy) => {
+      const dx = cx + 0.5 - px,
+        dy = cy + 0.5 - py,
+        n = Math.ceil(Math.hypot(dx, dy) / 0.35);
+      let deep = 0,
+        gone = false;
+      for (let i = 1; i <= n; i++) {
+        const qx = Math.floor(px + (dx * i) / n),
+          qy = Math.floor(py + (dy * i) / n);
+        if (rock[qy * N + qx] === ROCK) {
+          if (gone) return true; // una seconda parete dietro la prima
+          // chi sta arrampicato non è coperto dalla roccia su cui sta
+          if (!(onRock && (i * Math.hypot(dx, dy)) / n < 1.5)) deep++;
+        } else if (deep > 2) return true;
+        else if (deep) gone = deep > 1;
+      }
+      return deep > 11; // della montagna si vede il fianco, non il cuore
+    };
+    for (let cy = Math.max(0, Y - R); cy <= Math.min(N - 1, Y + R); cy++)
+      for (let cx = Math.max(0, X - R); cx <= Math.min(N - 1, X + R); cx++) {
+        const d2 = (cx - X) ** 2 + (cy - Y) ** 2,
+          i = cy * N + cx;
+        if (d2 > r * r || !(up || hgt[i] < 1 || d2 < 5 || rock[i])) continue;
+        if (fly || d2 < 3 || !hidden(cx, cy)) list.push(i);
+      }
+    if (memo.size > 4000) memo.clear();
+    out = Int32Array.from(list);
+    memo.set(key, out);
+    return out;
+  }
+  // un nemico si vede davvero adesso: di un edificio basta vederne un pezzo
+  _sees(team, t) {
+    if (!t.isB) return this.visible(team, t.x, t.y) || !!(t.fly && t.seenBy & (1 << team));
+    const vis = this.teams[team].vis;
+    for (let y = t.gy; y < t.gy + t.size; y++) for (let x = t.gx; x < t.gx + t.size; x++) if (vis[y * N + x]) return true;
+    return false;
+  }
   _updateVis() {
     for (const T of this.teams) T.vis.fill(0);
-    const hgt = this.hgt,
-      rock = this.rock,
-      block = this.block;
-    // dal basso non si vede che cosa c'è sopra un altopiano, tranne il ciglio più vicino
-    const stamp = (T, x, y, r, up) => {
-      if (up) r += HIGH_SIGHT;
+    const block = this.block;
+    const stamp = (T, x, y, r, up, fly) => {
       const vis = T.vis,
-        ex = T.explored,
-        r2 = r * r;
-      const x0 = Math.max(0, Math.floor(x - r)),
-        x1 = Math.min(N - 1, Math.ceil(x + r)),
-        y0 = Math.max(0, Math.floor(y - r)),
-        y1 = Math.min(N - 1, Math.ceil(y + r));
-      for (let cy = y0; cy <= y1; cy++)
-        for (let cx = x0; cx <= x1; cx++) {
-          const dx = cx + 0.5 - x,
-            dy = cy + 0.5 - y;
-          const d2 = dx * dx + dy * dy;
-          if (d2 <= r2 && (up || hgt[cy * N + cx] < 1 || d2 < 5 || rock[cy * N + cx])) {
-            const i = cy * N + cx;
-            vis[i] = 1;
-            if (!ex[i]) {
-              ex[i] = 1;
-              if (block[i]) T.seenN++; // ostacolo nuovo: chi è in viaggio controlla la strada
-            }
-          }
+        ex = T.explored;
+      for (const i of this._view(x, y, r, up, fly)) {
+        vis[i] = 1;
+        if (!ex[i]) {
+          ex[i] = 1;
+          if (block[i]) T.seenN++; // ostacolo nuovo: chi è in viaggio controlla la strada
         }
+      }
     };
     // gli alleati si passano ciò che vedono
     const all = (team, ...a) => {
@@ -2198,9 +2236,19 @@ export class Sim {
         u.x,
         u.y,
         u.kind === 'mech' ? mechSight(u) - (u.fly ? HIGH_SIGHT : 0) : HARV.sight,
-        u.fly || this.high(u.x, u.y),
+        u.kind === 'mech' && (u.fly || this.high(u.x, u.y)),
+        u.fly,
       );
     for (const b of this.buildings) all(b.team, b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
+    // chi vola sporge sopra le montagne: lo vede chiunque sia abbastanza vicino, anche se il terreno sotto è coperto
+    for (const e of this.units) {
+      if (!e.fly) continue;
+      e.seenBy = 0;
+      for (const T of this.teams) {
+        const near = (o, r) => !this.foes(o.team, T.id) && (o.x - e.x) ** 2 + (o.y - e.y) ** 2 < r * r;
+        if (this.units.some((u) => u.kind === 'mech' && near(u, mechSight(u))) || this.buildings.some((b) => b.done && near(b, sightOf(b)))) e.seenBy |= 1 << T.id;
+      }
+    }
     for (const b of this.buildings) {
       for (const T of this.teams) {
         if (T.id === b.team) continue;

@@ -783,7 +783,7 @@ export class Renderer {
     for (const d of this.debris) d.on = false;
     this.pAlive.fill(0);
     for (const b of this.beamList) b.on = false;
-    if (this.mapId !== sim.mapId) this._buildMap(sim);
+    if (this.mapId !== sim.mapId + '/' + sim.seed) this._buildMap(sim);
     this.setBuildMask(null);
     this.focus.length = 0;
     this.crystalBase = Int16Array.from(sim.crystal);
@@ -793,9 +793,11 @@ export class Renderer {
     this._fog(1, true);
   }
 
-  // rocce, terreno e luci della mappa: si rifanno solo quando la mappa cambia
+  // rocce, terreno e luci della mappa: si rifanno quando cambia la mappa o il seme (la stessa mappa può essere girata
+  // diversamente a ogni partita: riusare il disegno di prima farebbe passare i robot attraverso montagne e fiumi)
   _buildMap(sim) {
-    this.mapId = sim.mapId;
+    this.mapId = sim.mapId + '/' + sim.seed;
+    this.drawn = sim.rock.slice(); // il terreno disegnato, per le prove
     this._gridTextures();
     for (const m of this.land) {
       this.scene.remove(m);
@@ -930,6 +932,10 @@ export class Renderer {
       out[i] = cur[i];
     }
     this.fogTex.needsUpdate = true;
+  }
+  // un mech si vede se si vede il terreno sotto di lui; chi vola sporge anche sopra le montagne
+  sees(u) {
+    return this.seen(u.x, u.y) || !!(u.fly && u.seenBy & (1 << this.player));
   }
   seen(x, y) {
     // il giocatore vede questo punto?
@@ -1485,7 +1491,7 @@ export class Renderer {
       const moved = Math.hypot(x - rs.x, z - rs.z);
       rs.x = x;
       rs.z = z;
-      const vis = u.team === me || this.seen(u.x, u.y);
+      const vis = u.team === me || this.sees(u);
       rs.vis = vis;
       // rotazioni ammorbidite
       let dd = u.dir - rs.dir;

@@ -550,12 +550,12 @@ const guideApi = {
   },
   probeVisible() {
     const u = this.probeUnit();
-    return !!u && R.seen(u.x, u.y);
+    return !!u && R.sees(u);
   },
   probeRing() {
     const u = this.probeUnit();
     if (u) this.sendProbe(u);
-    return u && R.seen(u.x, u.y) ? { x: u.x, y: u.y, size: 2.8 } : null;
+    return u && R.sees(u) ? { x: u.x, y: u.y, size: 2.8 } : null;
   },
   releaseIn(sec) {
     const t = G.sim.time + sec;
