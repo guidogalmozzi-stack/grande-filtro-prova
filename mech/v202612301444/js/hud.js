@@ -350,13 +350,11 @@ function buildingPanel(b) {
       'Ripara</div>';
   if (b.type !== 'centro')
     small +=
-      '<div class="btn col' +
+      '<div class="btn col sell' +
       (arm ? ' red on' : '') +
       '" data-a="sell">' +
-      icon('sell') +
-      (arm ? 'Sicuro?' : 'Vendi') +
-      '</div>';
-  return { title, sub, body, row: main + small, sig };
+      '<span>' + (arm ? 'Sicuro?' : 'Vendi') + '</span><b class="gain"></b></div>';
+  return { title, sub, body, row: main + small, sig, gain: b.type === 'centro' ? 0 : sim.sellValue(b) };
 }
 const wornUnits = () => G.sim.units.filter((u) => u.team === ME && u.hp < u.maxHp);
 export function sendToFix(units, b) {
@@ -417,6 +415,12 @@ function updateSel() {
   }
   box.children[1].textContent = p.title;
   if (box.children[2].innerHTML !== p.sub) box.children[2].innerHTML = p.sub;
+  // quanto rende la vendita in questo momento (cambia con la vita dell'edificio)
+  const gain = box.querySelector('.gain');
+  if (gain && gain.dataset.v !== String(p.gain)) {
+    gain.dataset.v = p.gain;
+    gain.innerHTML = '+' + p.gain + GEM;
+  }
   // su schermi molto stretti il riquadro arriverebbe sopra i pulsanti di produzione: finché è aperto li nasconde
   const r = box.getBoundingClientRect();
   let clash = false;

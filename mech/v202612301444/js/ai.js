@@ -347,9 +347,10 @@ export class AI {
       refsAll = this.mine('raffineria', true);
     // raccoglitori
     const wantH = refs.length * Math.min(HARV_PER_REF, now < P.harvT ? 1 : P.harv);
-    if (refs.length && s.harvCount(this.team) < wantH && T.money >= HARV.cost)
+    const safeMine = this.skill < 0.2 || s.knownFields(this.team).some((f) => f.total > 0 && !this.unsafe(f));
+    if (safeMine && refs.length && s.harvCount(this.team) < wantH && T.money >= HARV.cost)
       s.cmd(this.team, { c: 'harvester' });
-    if (refs.length && !s.harvCount(this.team) && T.money < HARV.cost) {
+    if (safeMine && refs.length && !s.harvCount(this.team) && T.money < HARV.cost) {
       // senza raccoglitori e senza cobalto: si vende qualcosa per ripartire
       const b = this.mine('laboratorio')[0] || s.buildings.find((q) => q.team === this.team && isTurret(q.type) && q.done) || refs[1];
       if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
@@ -403,7 +404,7 @@ export class AI {
     else if (!refsAll.length) wants.push('raffineria');
     else {
       if (rich && fabs.length < P.factories) wants.push('fabbrica');
-      if (activeRefs < wantRefs && calm) wants.push('raffineria');
+      if (activeRefs < wantRefs && (calm || (!activeRefs && this.skill >= 0.2))) wants.push('raffineria');
       if (tors.length < wantTurrets) wants.push('torretta');
       if (!labs.length && now > P.labT) {
         // chi vive di volo apre il laboratorio prima di tutto il resto
@@ -420,7 +421,9 @@ export class AI {
         wants.push('fabbrica');
     }
     if (P.fix && !P.mass && fabs.length && refsAll.length && Object.keys(T.tech).length && nMech >= 4 && this.state !== 'defend' && !this.mine('officina', true).length && this.worn(0.6).length > 1) wants.unshift('officina');
-    const income = s.harvCount(this.team) > 0 && fields.some((f) => f.total > 0);
+    const income = s.harvCount(this.team) > 0 && fields.some((f) => f.total > 0 && !this.unsafe(f));
+    // nessuna miniera sicura da sfruttare: la prima cosa è cercarne altre
+    if (!income && this.skill >= 0.2) this.needExplore = now;
     // chi è abile non rimanda all'infinito i potenziamenti per avere un'altra miniera
     if (P.multi && fabs.length && activeRefs > 1 && Object.keys(T.tech).length < now / 110 && this.research(labs, nMech, safe)) return;
     for (let want of P.multi || P.settle ? wants : wants.slice(0, 1)) {
@@ -451,13 +454,37 @@ export class AI {
     this.upgradeTurrets(tors);
   }
 
-  // miniera sotto tiro: per un po' i raccoglitori non ci tornano, tranne che in quella di casa
+  // miniera (o strada per arrivarci) sotto tiro: per un po' i raccoglitori non ci tornano, tranne che in quella di
+  // casa; ogni perdita allunga l'attesa e chi era in viaggio torna indietro
   lostHarvester(u) {
-    const f = this.sim.fields[u.field];
-    if (f && this.skill >= 0.3 && Math.hypot(f.x - this.home.x, f.y - this.home.y) > 14) (this.bad ||= {})[f.id] = this.sim.time + 150;
+    const s = this.sim,
+      f = s.fields[u.field];
+    if (!f || this.skill < 0.2 || Math.hypot(f.x - this.home.x, f.y - this.home.y) < 14) return;
+    const n = ((this.lostAt ||= {})[f.id] = (this.lostAt[f.id] || 0) + 1);
+    (this.badMine ||= {})[f.id] = s.time + 90 + 60 * Math.min(n, 5);
+    this.needExplore = s.time;
+    for (const h of s.units)
+      if (h.team === this.team && h.kind === 'harv' && h !== u && h.field === f.id && h.hs === 'toField') {
+        h.hs = 'seek';
+        h.path = null;
+        h.moving = false;
+      }
   }
+  // non ci si manda nessuno a raccogliere: ci si sono appena persi raccoglitori, oppure è sotto le torri o la base
+  // di un nemico. I principianti dei primi livelli non ci badano.
   unsafe(f) {
-    return !!this.bad && this.bad[f.id] > this.sim.time;
+    if (this.badMine && this.badMine[f.id] > this.sim.time) return true;
+    if (this.skill < 0.2 || Math.hypot(f.x - this.home.x, f.y - this.home.y) < 14) return false;
+    const h = this.home,
+      vx = f.x - h.x,
+      vy = f.y - h.y,
+      L = vx * vx + vy * vy;
+    return this.foeKnown().some((k) => {
+      if (Math.hypot(k.x - f.x, k.y - f.y) < (isTurret(k.type) ? 13 : k.type === 'centro' ? 14 : 7)) return true;
+      // una torre sulla strada fra casa e la miniera
+      const q = Math.max(0, Math.min(1, ((k.x - h.x) * vx + (k.y - h.y) * vy) / L));
+      return isTurret(k.type) && Math.hypot(k.x - h.x - vx * q, k.y - h.y - vy * q) < 9;
+    });
   }
   // mech sotto una certa quota di vita
   worn(q) {
@@ -672,21 +699,48 @@ export class AI {
     }
   }
 
-  // Punto non ancora esplorato dove mandare qualcuno: prima quelli vicini a casa, con un po' di caso.
-  // I campi di cobalto non si conoscono finché non si vedono.
-  // far: comincia dai posti lontani da casa (per cercare la base nemica)
-  unexplored(far) {
-    const s = this.sim;
+  // Punto non ancora esplorato dove mandare qualcuno. La mappa è divisa in riquadri, angoli e bordi compresi: conta
+  // quanto terreno raggiungibile resta da vedere in ognuno, non un punto solo (che poteva cadere su una roccia e far
+  // saltare tutta la zona). I campi di cobalto non si conoscono finché non si vedono.
+  // far: comincia dai posti lontani da casa (per cercare la base nemica); from: chi ci va (prima ciò che ha vicino)
+  unexplored(far, from) {
+    const s = this.sim,
+      Q = 10,
+      ex = s.teams[this.team].explored,
+      reach = s.map.reach,
+      guns = this.foeKnown().filter((k) => isTurret(k.type) || k.type === 'centro');
     let best = null,
       bs = 1e9;
-    for (let y = 6; y < N; y += 10)
-      for (let x = 6; x < N; x += 10) {
-        if (s.explored(this.team, x, y) || s.rock[y * N + x] || (s.map.reach && !s.map.reach[y * N + x])) continue;
-        let v = Math.hypot(x - this.home.x, y - this.home.y) * (0.8 + 0.5 * this.rng());
+    for (let gy = 0; gy < N; gy += Q)
+      for (let gx = 0; gx < N; gx += Q) {
+        let n = 0,
+          sx = 0,
+          sy = 0;
+        const cells = [];
+        for (let y = Math.max(1, gy); y < Math.min(N - 1, gy + Q); y++)
+          for (let x = Math.max(1, gx); x < Math.min(N - 1, gx + Q); x++) {
+            const i = y * N + x;
+            if (ex[i] || s.rock[i] || (reach && !reach[i])) continue;
+            n++;
+            sx += x;
+            sy += y;
+            cells.push([x, y]);
+          }
+        if (n < 9) continue;
+        sx /= n;
+        sy /= n;
+        // la cella da vedere più vicina al centro della parte ignota
+        const [x, y] = cells.reduce((a, b) => (Math.hypot(b[0] - sx, b[1] - sy) < Math.hypot(a[0] - sx, a[1] - sy) ? b : a));
+        const dh = Math.hypot(x - this.home.x, y - this.home.y);
+        let v = from && !far ? Math.hypot(x - from.x, y - from.y) + dh * 0.45 : dh;
+        v *= 0.85 + 0.3 * this.rng();
         if (far) v = Math.abs(v - N * 0.6);
+        if (n < 30) v += N * 0.6; // ritagli: dopo le zone intere
+        // sotto le torri nemiche si guarda per ultimo
+        if (guns.some((k) => Math.hypot(k.x - x, k.y - y) < 13)) v += N;
         if (v < bs) {
           bs = v;
-          best = { x, y };
+          best = { x: x + 0.5, y: y + 0.5 };
         }
       }
     return best;
@@ -734,22 +788,28 @@ export class AI {
       this.scoutDeadT = now;
     }
     if (!this.P.scout || this.hold) return;
-    const early = this.P.settle && !this.settled;
-    if (!scout && mechs.length >= (early ? 1 : 2) && now - this.scoutDeadT > (early ? 40 : 80) && now > (early ? 1 : 25)) {
+    // chi prepara un solo grande assalto a un certo punto smette di perdere esploratori: servono tutti
+    if (this.P.fort && mechs.length >= 12 && now > 300) {
+      this.scout = 0;
+      return;
+    }
+    // all'inizio si esplora subito, anche con il solo robot di partenza: chi non trova le miniere perde la partita
+    const early = (this.P.settle && !this.settled) || (this.skill >= 0.2 && now < 420);
+    if (!scout && mechs.length >= (early ? 1 : 2) && now - this.scoutDeadT > (early ? 25 : 60) && now > (early ? 1 : 25)) {
       scout = mechs.slice().sort((a, b) => b.speed - a.speed || a.id - b.id)[0];
       this.scout = scout.id;
       this.scoutGoal = null;
     }
     if (!scout) return;
     const g = this.scoutGoal;
-    if (g && Math.hypot(scout.x - g.x, scout.y - g.y) >= 5 && now - g.t <= 60) return;
+    if (g && Math.hypot(scout.x - g.x, scout.y - g.y) >= 5 && now - g.t <= 60 && !(now - g.t > 2 && scout.order.type === 'idle')) return;
     // un giro alla base nemica, poi le zone ancora ignote (subito, se manca un campo da sfruttare)
     const look = this.needExplore && now - this.needExplore < 90;
     const goal =
-      (early ? this.unexplored() : null) ||
+      (early ? this.unexplored(false, scout) : null) ||
       (this.enemyGuess
-        ? (this.scoutI++ % 3 || look) && this.unexplored()
-        : this.unexplored(this.scoutI++ % 3 > 0 && !look)) || this.enemyGuess;
+        ? (this.scoutI++ % 4 || look) && this.unexplored(false, scout)
+        : this.unexplored(this.scoutI++ % 3 > 0 && !look, scout)) || this.enemyGuess;
     if (!goal) return;
     this.scoutGoal = { x: goal.x, y: goal.y, t: now };
     s.cmd(team, { c: 'move', ids: [scout.id], x: goal.x, y: goal.y });
