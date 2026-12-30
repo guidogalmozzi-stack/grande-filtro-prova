@@ -371,7 +371,6 @@ export class Renderer {
     sea.matrixAutoUpdate = false;
     sea.updateMatrix();
     sc.add(sea);
-    this.rocks = null;
     this.land = []; // pezzi del terreno che cambiano con la mappa
     this.crystalBase = null;
   }
@@ -820,18 +819,20 @@ export class Renderer {
     box.setIndex(Array.from(box.index.array).filter((_, i) => i < 12 || i >= 18)); // senza il coperchio
     this.sea.position.set(N / 2, -5, N / 2);
     this.sea.updateMatrix();
+    // il terreno si disegna a riquadri: di una mappa grande si lavora solo la parte inquadrata
     const add = (geo, mat, shadow) => {
       if (!geo) return null;
+      for (const part of tiles(geo, 30)) addPart(part, mat, shadow);
+    };
+    const addPart = (geo, mat, shadow) => {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = shadow;
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
-      m.frustumCulled = false;
       this.scene.add(m);
       this.land.push(m);
-      return m;
     };
-    this.rocks = add(T.rockGeometry(), this.matRock, true);
+    add(T.rockGeometry(), this.matRock, true);
     add(T.propsGeometry(L.tree || 0x4f8f3a), this.matPlain, true);
     add(T.waterGeometry(), this.matWater, false);
     this.matWater.color.set(L.water || 0x2f8fd0);
@@ -929,6 +930,10 @@ export class Renderer {
       out[i] = cur[i];
     }
     this.fogTex.needsUpdate = true;
+  }
+  // un mech si vede se si vede il terreno sotto di lui; chi vola sporge anche sopra le montagne
+  sees(u) {
+    return this.seen(u.x, u.y) || !!(u.fly && u.seenBy & (1 << this.player));
   }
   seen(x, y) {
     // il giocatore vede questo punto?
@@ -1484,7 +1489,7 @@ export class Renderer {
       const moved = Math.hypot(x - rs.x, z - rs.z);
       rs.x = x;
       rs.z = z;
-      const vis = u.team === me || this.seen(u.x, u.y);
+      const vis = u.team === me || this.sees(u);
       rs.vis = vis;
       // rotazioni ammorbidite
       let dd = u.dir - rs.dir;
@@ -2171,3 +2176,30 @@ function remembered(k) {
 function mkey(b) {
   return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }
+
+// divide una geometria in riquadri di lato size: i vertici restano in comune, ogni riquadro ha i suoi triangoli
+function tiles(geo, size) {
+  const pos = geo.attributes.position,
+    idx = geo.index ? geo.index.array : null,
+    n = idx ? idx.length : pos.count,
+    parts = new Map();
+  for (let i = 0; i < n; i += 3) {
+    const a = idx ? idx[i] : i,
+      b = idx ? idx[i + 1] : i + 1,
+      c = idx ? idx[i + 2] : i + 2,
+      key = Math.floor(pos.getX(a) / size) + ',' + Math.floor(pos.getZ(a) / size);
+    let q = parts.get(key);
+    if (!q) parts.set(key, (q = { ids: [], box: new THREE.Box3() }));
+    q.ids.push(a, b, c);
+    for (const v of [a, b, c]) q.box.expandByPoint(_tv.fromBufferAttribute(pos, v));
+  }
+  return [...parts.values()].map((q) => {
+    const g = new THREE.BufferGeometry();
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(q.ids, 1) : new THREE.Uint16BufferAttribute(q.ids, 1));
+    g.boundingBox = q.box;
+    g.boundingSphere = q.box.getBoundingSphere(new THREE.Sphere());
+    return g;
+  });
+}
+const _tv = new THREE.Vector3();

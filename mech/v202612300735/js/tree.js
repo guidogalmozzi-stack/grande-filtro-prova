@@ -37,6 +37,12 @@ let tab = 'a',
   sure = '', // passo indietro in attesa del secondo tocco di conferma
   sig = '';
 const pick = { a: ROOT.a, v: ROOT.v };
+// zoom: '' si vede tutto l'albero, altrimenti un ramo solo con le sue specializzazioni ed evoluzioni
+const zoom = { a: '', v: '' };
+const mainOf = (k) => {
+  while (RESEARCH[k] && RESEARCH[k].up) k = RESEARCH[k].up;
+  return k;
+};
 export let treeOpen = false;
 const labs = () => G.sim.buildings.filter((b) => b.team === ME && b.type === 'laboratorio' && !b.dead);
 const running = (k) => labs().find((b) => b.res && b.res.key === k);
@@ -49,7 +55,10 @@ export function openTree(t) {
   if (t === 'a' || t === 'v') tab = t;
   else if (!nextIn(tab) && nextIn(tab === 'a' ? 'v' : 'a')) tab = tab === 'a' ? 'v' : 'a';
   // si parte da ciò che si ha già
-  for (const g of ['a', 'v']) pick[g] = has(g, 2) || has(g, 1) || ROOT[g];
+  for (const g of ['a', 'v']) {
+    pick[g] = has(g, 3) || has(g, 2) || has(g, 1) || ROOT[g];
+    zoom[g] = has(g, 2) ? mainOf(pick[g]) : '';
+  }
   $('tree').classList.remove('hidden');
   hooks.updateHud();
 }
@@ -60,7 +69,7 @@ export function closeTree() {
   $('tree').classList.add('hidden');
 }
 const has = (g, step) => RKEYS.find((k) => RESEARCH[k].g === g && RESEARCH[k].step === step && G.sim.techAll(ME)[k]);
-const nextIn = (g) => !has(g, 2);
+const nextIn = (g) => !has(g, 3);
 
 // stato di un nodo: done, run, open, closed (strada scartata), wait (prima serve il ramo)
 function stateOf(k) {
@@ -70,14 +79,19 @@ function stateOf(k) {
     r = RESEARCH[k],
     no = researchBlock(all, k);
   if (!no) return r.up && !G.sim.teams[ME].tech[r.up] ? 'wait' : 'open';
-  return no.startsWith('Hai già') || (r.up && has(r.g, 1)) ? 'closed' : 'wait';
+  // una strada è chiusa se lungo il ramo si è già scelto altro
+  for (let q = k; q; q = RESEARCH[q].up) if (!all[q] && has(r.g, RESEARCH[q].step)) return 'closed';
+  return 'wait';
 }
 // quale scelta va tolta per cambiare strada: il nodo stesso se è già scelto, altrimenti quella che lo tiene chiuso
 function undoFor(k, z) {
   if (!RESEARCH[k] || (z !== 'done' && z !== 'closed')) return null;
   const tech = G.sim.teams[ME].tech,
     r = RESEARCH[k],
-    key = z === 'done' ? k : r.up && tech[r.up] ? tipsOf(r.up).find((t) => tech[t]) : MAINS[r.g].find((t) => tech[t]);
+    // la prima scelta diversa da questa strada, partendo dal centro
+    line = [];
+  for (let q = k; q; q = RESEARCH[q].up) line.unshift(q);
+  const key = z === 'done' ? k : [1, 2, 3].map((n) => has(r.g, n)).find((q, i) => q && tech[q] && q !== line[i]);
   const B = key && backOf(tech, key);
   return B ? { key, ...B } : null;
 }
@@ -87,7 +101,7 @@ function withNode(k) {
   for (const o in G.sim.teams[ME].tech) if (RESEARCH[o] && RESEARCH[o].g !== tab) t[o] = 1;
   if (RESEARCH[k]) {
     t[k] = 1;
-    if (RESEARCH[k].up) t[RESEARCH[k].up] = 1;
+    for (let q = RESEARCH[k].up; q; q = RESEARCH[q].up) t[q] = 1;
   }
   const m = modelOf(t);
   return { ...m, D: design(m.ch, m.wp, m.mods) };
@@ -118,29 +132,49 @@ function layout(W, H) {
   });
   return P;
 }
+// un ramo solo: da sinistra a destra ramo, due specializzazioni, quattro evoluzioni
+function layoutBranch(k, W, H) {
+  const P = { [ROOT[tab]]: { x: 46, y: 40 }, [k]: { x: 76, y: H / 2 } };
+  tipsOf(k).forEach((t, i) => {
+    P[t] = { x: W * 0.47, y: H * (0.27 + 0.46 * i) };
+    tipsOf(t).forEach((e, j) => (P[e] = { x: W - 66, y: H * (0.27 + 0.46 * i) + (j - 0.5) * H * 0.23 }));
+  });
+  return P;
+}
 function graph(st) {
   const el = $('tGraph'),
     z = Math.min(1, (el.clientWidth || 430) / 430), // sugli schermi stretti si rimpicciolisce tutto insieme
     W = (el.clientWidth || 430) / z,
     H = (el.clientHeight || 320) / z,
-    P = layout(W, H),
-    keys = [ROOT[tab], ...ORD[tab], ...ORD[tab].flatMap(tipsOf)];
+    near = zoom[tab],
+    P = near ? layoutBranch(near, W, H) : layout(W, H),
+    tips = near ? tipsOf(near) : ORD[tab].flatMap(tipsOf),
+    keys = near ? [ROOT[tab], near, ...tips, ...tips.flatMap(tipsOf)] : [ROOT[tab], ...ORD[tab], ...tips];
   let h = '';
+  // da lontano le evoluzioni sono solo due puntini accanto a ogni specializzazione
+  if (!near)
+    for (const t of tips)
+      tipsOf(t).forEach((e, j) => {
+        const on = st[e] === 'done' || st[e] === 'run';
+        h += `<circle cx="${P[t].x + (j ? 9 : -9)}" cy="${P[t].y + (P[t].y < H / 2 ? 18 : -18)}" r="${on ? 5 : 3.5}" fill="${COL[RESEARCH[t].up]}" opacity="${st[e] === 'closed' ? 0.2 : on ? 1 : 0.6}"/>`;
+      });
   for (const k of keys.slice(1)) {
     const a = P[RESEARCH[k].up || ROOT[tab]],
       b = P[k],
       on = st[k] === 'done' || st[k] === 'run';
-    h += `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${COL[RESEARCH[k].up || k]}" stroke-width="${on ? 6 : 2.5}" opacity="${st[k] === 'closed' ? 0.15 : on ? 1 : 0.55}"/>`;
+    h += `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${COL[mainOf(k)]}" stroke-width="${on ? 6 : 2.5}" opacity="${st[k] === 'closed' ? 0.15 : on ? 1 : 0.55}"/>`;
   }
   for (const k of keys) {
     const tip = RESEARCH[k] && RESEARCH[k].up,
-      col = COL[tip || k],
+      col = COL[RESEARCH[k] ? mainOf(k) : k],
+      wide = near ? 54 : 38,
+      tall = near ? 17 : 13,
       on = st[k] === 'done',
       r = k === ROOT[tab] ? 34 : 31,
       ink = on ? '#10202c' : '#f2f8fc',
       sel = k === pick[tab],
       p = P[k],
-      box = tip ? 'x="-38" y="-13" width="76" height="26" rx="13"' : `r="${r}"`,
+      box = tip ? `x="${-wide}" y="${-tall}" width="${wide * 2}" height="${tall * 2}" rx="${tall}"` : `r="${r}"`,
       tag = tip ? 'rect' : 'circle',
       words = tip ? [NAME(k)] : NAME(k).split(' ');
     h +=
@@ -151,6 +185,7 @@ function graph(st) {
       words.map((w, i) => `<text y="${tip ? 0.5 : words.length > 1 ? 7 + i * 11.5 : 12}" fill="${ink}">${w}</text>`).join('') +
       '</g></g>';
   }
+  if (near) h += `<g class="tn all" data-k="*" role="button" aria-label="Tutti i rami" transform="translate(58 ${H - 24})"><rect x="-52" y="-16" width="104" height="32" rx="10" fill="#17344a" stroke="#8fb4cc" stroke-width="1.5"/><text fill="#f2f8fc">‹ Tutti i rami</text></g>`;
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W * z}" height="${H * z}">${h}</svg>`;
 }
 const bar = (label, v, max, text) =>
@@ -171,7 +206,7 @@ export function renderTree() {
     poor = r && T.money < (U ? U.cost : r.cost),
     prog = r && running(k),
     pct = prog ? Math.floor((prog.res.t / prog.res.time) * 100) : 0;
-  const s = [tab, k, sure, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
+  const s = [tab, k, zoom[tab], sure, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
   if (s === sig) return;
   sig = s;
   for (const b of $('tTabs').children) b.classList.toggle('on', b.dataset.b === tab);
@@ -187,8 +222,8 @@ export function renderTree() {
     I.con.map((t) => '<p class="con">' + t + '</p>').join('');
   $('tBars').innerHTML =
     tab === 'a'
-      ? bar('Danni/s', W.dmg / W.cd, 50, Math.round(W.dmg / W.cd) + (W.splash || W.chain ? '+' : '')) + bar('Gittata', W.range, 10.5, +W.range.toFixed(1)) + bar('Cadenza', Math.sqrt(1 / W.cd), 3, +(1 / W.cd).toFixed(1) + '/s')
-      : bar('Corazza', M.D.hp, 560, M.D.hp) + bar('Velocità', M.D.speed, 5.2, +M.D.speed.toFixed(1)) + bar('Tempo', M.D.time, 28, Math.round(M.D.time) + ' s');
+      ? bar('Danni/s', W.dmg / W.cd, 66, Math.round(W.dmg / W.cd) + (W.splash || W.chain ? '+' : '')) + bar('Gittata', W.range, 12, +W.range.toFixed(1)) + bar('Cadenza', Math.sqrt(1 / W.cd), 3, +(1 / W.cd).toFixed(1) + '/s')
+      : bar('Corazza', M.D.hp, 770, M.D.hp) + bar('Velocità', M.D.speed, 5.2, +M.D.speed.toFixed(1)) + bar('Tempo', M.D.time, 28, Math.round(M.D.time) + ' s');
   $('tPrice').innerHTML = 'Ogni mech' + GEM + M.D.cost + (diff ? ' <em>(' + (diff > 0 ? '+' : '−') + Math.abs(diff) + ')</em>' : '');
   let label = 'Scegli' + GEM + (r ? r.cost : ''),
     cls = 'gold';
@@ -225,7 +260,11 @@ $('tTabs').addEventListener('click', (e) => {
 $('tGraph').addEventListener('click', (e) => {
   const el = e.target.closest('[data-k]');
   if (!el) return;
-  pick[tab] = el.dataset.k;
+  const k = el.dataset.k;
+  if (k === '*' || k === ROOT[tab]) zoom[tab] = '';
+  if (k !== '*') pick[tab] = k;
+  // toccando una specializzazione ci si avvicina al suo ramo, dove si leggono anche le evoluzioni
+  if (RESEARCH[k] && RESEARCH[k].up) zoom[tab] = mainOf(k);
   sure = '';
   snd.play('click');
   renderTree();

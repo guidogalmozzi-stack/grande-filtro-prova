@@ -1,5 +1,5 @@
 // Progetto Mech - minimappa (ruotata come la visuale) e miniature delle mappe per la scelta del livello.
-import { N, buildMap, setSize, MAPS, WATER, WOOD } from './maps.js';
+import { N, buildMap, setSize, mapDef, WATER, WOOD } from './maps.js';
 import { TEAM_CSS } from './gfx.js';
 
 const MW = 136,
@@ -141,7 +141,7 @@ export class Minimap {
       sim = G.sim,
       T = sim.teams[ME],
       fog = R.fogEnabled;
-    terrain(ctx, sim, MAPS[sim.mapId].look, fog ? T.vis : null, fog ? T.explored : null, fog ? T.ore : null);
+    terrain(ctx, sim, mapDef(sim.mapId).look, fog ? T.vis : null, fog ? T.explored : null, fog ? T.ore : null);
     for (const b of sim.buildings) {
       if (b.team !== ME && fog && !T.known.has(b.id)) continue;
       const [x, y] = pos(b.x, b.y);
@@ -153,7 +153,7 @@ export class Minimap {
         square(ctx, x, y, g.size * 2.2, TEAM_CSS[g.team]);
       }
     for (const u of sim.units) {
-      if (u.team !== ME && fog && !T.vis[Math.floor(u.y) * N + Math.floor(u.x)]) continue;
+      if (u.team !== ME && fog && !sim._sees(ME, u)) continue;
       const [x, y] = pos(u.x, u.y);
       ctx.fillStyle = u.team === ME ? (G.sel.has(u.id) ? '#ffffff' : '#7cc4ff') : TEAM_CSS[u.team];
       ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
@@ -223,7 +223,7 @@ export function drawMapThumb(canvas, mapId, hidden) {
   canvas.width = MW * 2;
   canvas.height = 153; // 16:9, la mappa sta al centro
   const ctx = canvas.getContext('2d');
-  const sea = MAPS[mapId].look.sea;
+  const sea = mapDef(mapId).look.sea;
   ctx.fillStyle = '#' + sea.toString(16).padStart(6, '0');
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const off = document.createElement('canvas');
@@ -231,9 +231,9 @@ export function drawMapThumb(canvas, mapId, hidden) {
   off.height = MH * 2;
   const octx = off.getContext('2d');
   // la miniatura mostra il terreno, non dove sta il cobalto
-  terrain(octx, { ...m, crystal: [] }, MAPS[mapId].look, null, null);
+  terrain(octx, { ...m, crystal: [] }, mapDef(mapId).look, null, null);
   // dove le basi cambiano a ogni partita non si anticipa niente
-  if (!MAPS[mapId].gen) m.bases.forEach((b, t) => {
+  if (!mapDef(mapId).gen) m.bases.forEach((b, t) => {
     const [x, y] = pos(b.gx + 2, b.gy + 2);
     square(octx, x, y, 11, TEAM_CSS[t]);
   });

@@ -95,7 +95,9 @@ function situation(sim) {
     return { cristalli: Math.round(sim.teams[t].money), mech: sim.mechCount(t), edifici: b, albero: Object.keys(sim.teams[t].tech), conti: S };
   };
   const out = { io: side(ME), nemico: side(1) };
-  if (sim.nt > 2) out.nemico2 = side(2);
+  // con più squadre: nemico2 e nemico3 sono solo i nomi delle colonne, chi è alleato lo dice "squadre"
+  for (let t = 2; t < sim.nt; t++) out['nemico' + t] = side(t);
+  if (sim.nt > 2) out.squadre = sim.sides;
   return out;
 }
 // type: minuto, pausa, uscita, fine
@@ -122,7 +124,7 @@ function send(type, x) {
     t: type,
     p: get(K_ID) || (put(K_ID, rid()), get(K_ID)),
     g: cur.gid,
-    sc: 'mech-' + (cur.level + 1),
+    sc: cur.level < 0 ? 'mech-libera' : 'mech-' + (cur.level + 1),
     diff: '',
     gov: '',
     anno: Math.floor(sim.time), // secondi di partita

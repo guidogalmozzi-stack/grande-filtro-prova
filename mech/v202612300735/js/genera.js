@@ -1,9 +1,11 @@
 // Progetto Mech - il disegnatore delle mappe dal quarto livello in poi.
 // Una mappa è un insieme di zone separate da barriere vere (fiumi, creste, boschi): da una zona all'altra si
 // passa solo dai varchi e dai ponti, e la strada a piedi può essere molto più lunga della linea d'aria.
-// Niente è simmetrico. Il terreno di un livello è sempre lo stesso (def.seme); la posizione di partenza e il
-// cobalto cambiano a ogni partita (seme della partita), ma con una regola: tutte le squadre hanno a disposizione,
-// contando quanto è lunga la strada per arrivarci, più o meno la stessa ricchezza.
+// Ci sono due modi di comporla:
+//  - campagna: un disegno preciso (def.piano, scritto in mappe.js) dice dove sta ogni zona, quali passaggi ha e quanto
+//    cobalto; a ogni partita cambiano solo l'orientamento, chi parte dove e il punto esatto delle miniere;
+//  - campo libero (multigiocatore): zone e passaggi nascono dal seme, ogni volta diversi.
+// In tutti e due tutte le squadre hanno a portata, contando la strada, più o meno la stessa ricchezza.
 
 const RICH = 1.4;
 const ROCK = 1,
@@ -54,10 +56,11 @@ export function walkFrom(m, N, x0, y0) {
 function terrain(def, N, m, seed) {
   const r = rngOf(seed),
     T = def.basi || 2,
-    K = def.zone;
+    K = def.piano ? def.piano.zones.length : def.zone;
   const pick = (a) => a[Math.floor(r() * a.length)];
   // centri delle zone, ben sparsi
-  const Z = [];
+  const L = def.piano,
+    Z = L ? L.zones.map((z) => ({ x: 7 + z.u * (N - 14), y: 7 + z.v * (N - 14) })) : [];
   let gap = (N * 0.95) / Math.sqrt(K);
   for (let tries = 0; Z.length < K && tries < 4000; tries++) {
     if (tries % 200 === 199) gap *= 0.93;
@@ -114,10 +117,10 @@ function terrain(def, N, m, seed) {
       if (!E.has(key)) E.set(key, { a, b, cells: [], kind: ROCK, open: false, pass: false });
       E.get(key).cells.push(i);
     }
-  const edges = [...E.values()].filter((e) => e.cells.length >= 9);
+  const edges = [...E.values()].filter((e) => e.cells.length >= (L ? 7 : 9));
 
   // basi: zone lontane fra loro ma non per forza opposte
-  const far = def.lontane || 0.5;
+  const far = def.lontane || (T > 3 ? 0.38 : 0.5);
   const sets = [];
   const grow = (s) => {
     if (s.length === T) {
@@ -126,12 +129,23 @@ function terrain(def, N, m, seed) {
     }
     for (let k = s.length ? s[s.length - 1] + 1 : 0; k < K; k++) if (s.every((q) => dist(Z[q], Z[k]) > N * far)) grow([...s, k]);
   };
-  grow([]);
-  if (!sets.length) return null;
-  const home = pick(sets);
+  if (!L) grow([]);
+  if (!L && !sets.length) return null;
+  const home = L ? L.homes : pick(sets);
+  // due contro due: gli alleati sono i vicini di casa (le prime due basi, poi le altre due)
+  if (T === 4 && !L) {
+    const near = [1, 2, 3].sort((a, b) => {
+      const w = (k) => {
+        const o = [1, 2, 3].filter((q) => q !== k);
+        return dist(Z[home[0]], Z[home[k]]) + dist(Z[home[o[0]]], Z[home[o[1]]]);
+      };
+      return w(a) - w(b);
+    })[0];
+    home.splice(0, 4, home[0], home[near], ...home.filter((_, i) => i && i !== near));
+  }
 
   // terre: si allargano dalle basi una zona alla volta; fra una terra e l'altra c'è acqua
-  const G = Math.min(def.gruppi || 1, K),
+  const G = L ? 1 : Math.min(def.gruppi || 1, K),
     land = new Int8Array(K).fill(-1);
   const roots = home.slice(0, G);
   while (roots.length < G) {
@@ -168,8 +182,21 @@ function terrain(def, N, m, seed) {
   const mix = edges.map((e) => ({ e, k: r() })).sort((p, q) => p.k - q.k).map((p) => p.e);
   const dry = mix.filter((e) => land[e.a] === land[e.b]),
     wet = mix.filter((e) => land[e.a] !== land[e.b]);
-  for (const e of tree(dry, byZone, K)) e.pass = true;
-  for (const e of dry) {
+  // mappa disegnata: ogni confine è deciso, uno per uno
+  if (L) {
+    for (const e of edges) {
+      const q = L.links[e.a * 100 + e.b] || {};
+      e.kind = q.kind || L.full[e.a] || L.full[e.b] || L.wall;
+      e.pass = !!q.pass;
+      e.open = !!q.open;
+      e.w = q.w;
+      q.found = true;
+    }
+    const lost = Object.values(L.links).filter((q) => !q.found);
+    if (lost.length) throw new Error('confini che non si toccano: ' + lost.map((q) => q.name).join(' '));
+  }
+  if (!L) for (const e of tree(dry, byZone, K)) e.pass = true;
+  for (const e of L ? [] : dry) {
     e.kind = pick(def.muro || [ROCK]);
     if (!e.pass && r() < (def.varchi ?? 0.25)) e.pass = true;
     if (e.pass && r() < (def.aperto ?? 0.15)) e.open = true;
@@ -189,7 +216,10 @@ function terrain(def, N, m, seed) {
     e.kind = WATER;
     e.pass = bridges.includes(e);
   }
-  if (tree([...dry.filter((e) => e.pass), ...bridges], byZone, K).length !== K - 1) return null;
+  if (tree(L ? edges.filter((e) => e.pass) : [...dry.filter((e) => e.pass), ...bridges], byZone, K).length !== K - 1 - (L ? Object.keys(L.full).length : 0)) {
+    if (L) throw new Error('zone isolate');
+    return null;
+  }
 
   // barriere sul terreno
   const wide = def.spessore || 2.1;
@@ -197,10 +227,12 @@ function terrain(def, N, m, seed) {
     for (let x = 0; x < N; x++) {
       const i = y * N + x,
         e = E.get(Math.min(zone[i], second[i]) * 100 + Math.max(zone[i], second[i]));
-      const same = land[zone[i]] === land[second[i]];
+      const same = L ? !e || e.kind !== WATER : land[zone[i]] === land[second[i]];
       const w = same ? wide + Math.sin(x * 0.7 + y * 0.4) * 0.5 : wide + 0.7 + Math.sin(x * 0.4 - y * 0.3) * 0.4;
-      if (edge[i] < w && !(e && e.open)) m.rock[i] = same ? (e ? e.kind : ROCK) : WATER;
+      if (edge[i] < w && !(e && e.open)) m.rock[i] = same ? (e ? e.kind : L ? L.wall : ROCK) : WATER;
     }
+  // zone tutte piene: laghi e massicci
+  if (L) for (let i = 0; i < N * N; i++) if (L.full[zone[i]]) m.rock[i] = L.full[zone[i]];
   if (def.forma === 'isola')
     for (let y = 0; y < N; y++)
       for (let x = 0; x < N; x++)
@@ -208,6 +240,21 @@ function terrain(def, N, m, seed) {
 
   // varchi e ponti: al centro del confine, dove è più lontano dalle altre zone
   const doors = [];
+  const joined = (a, b) => {
+    const q = [],
+      seen = new Uint8Array(N * N),
+      c = Z[a],
+      g = Z[b];
+    // dal centro di una zona al centro dell'altra senza uscire dalle due
+    for (let i = 0; i < N * N; i++) if (zone[i] === a && !m.rock[i] && Math.hypot((i % N) - c.x, Math.floor(i / N) - c.y) < 3) (seen[i] = 1), q.push(i);
+    while (q.length) {
+      const i = q.pop();
+      if (zone[i] === b && Math.hypot((i % N) - g.x, Math.floor(i / N) - g.y) < 3) return true;
+      for (const j of [i % N ? i - 1 : -1, (i + 1) % N ? i + 1 : -1, i - N, i + N])
+        if (j >= 0 && j < N * N && !seen[j] && !m.rock[j] && (zone[j] === a || zone[j] === b)) (seen[j] = 1), q.push(j);
+    }
+    return false;
+  };
   for (const e of edges) {
     if (!e.pass || e.open) continue;
     let best = -1,
@@ -227,45 +274,56 @@ function terrain(def, N, m, seed) {
       ux = Math.cos(an),
       uy = Math.sin(an),
       water = e.kind === WATER,
-      w = water ? 2.6 : 2.9,
-      half = wide + (water ? 3 : 2.2);
-    if (water) m.bridges.push({ x, y, an, len: half * 2, w });
+      w = e.w || (water ? 2.6 : 2.9);
+    let half = wide + (water ? 3 : 2.2);
     doors.push({ x, y });
-    for (let Y = 0; Y < N; Y++)
-      for (let X = 0; X < N; X++) {
-        const al = Math.abs((X + 0.5 - x) * ux + (Y + 0.5 - y) * uy),
-          ac = Math.abs((X + 0.5 - x) * uy - (Y + 0.5 - y) * ux);
-        if (al > half + 1.5 || ac > w + 0.5) continue;
-        const i = Y * N + X;
-        m.noBuild[i] = 1;
-        if (ac >= w) continue;
-        if (al <= half && m.rock[i] === WATER) m.bridge[i] = water ? 1 : 0;
-        m.rock[i] = 0;
-      }
+    // se il confine è storto il varco può non bucarlo tutto: si allunga finché le due zone comunicano davvero
+    for (let tries = 0; tries < 5; tries++, half += 1.2) {
+      for (let Y = 0; Y < N; Y++)
+        for (let X = 0; X < N; X++) {
+          const al = Math.abs((X + 0.5 - x) * ux + (Y + 0.5 - y) * uy),
+            ac = Math.abs((X + 0.5 - x) * uy - (Y + 0.5 - y) * ux);
+          if (al > half + 1.5 || ac > w + 0.5) continue;
+          const i = Y * N + X;
+          m.noBuild[i] = 1;
+          if (ac >= w) continue;
+          if (al <= half && m.rock[i] === WATER) m.bridge[i] = water ? 1 : 0;
+          m.rock[i] = 0;
+        }
+      if (joined(e.a, e.b)) break;
+    }
+    if (water) m.bridges.push({ x, y, an, len: half * 2, w });
   }
 
   // spiazzi delle basi
   for (const k of home)
     for (let y = 0; y < N; y++)
       for (let x = 0; x < N; x++)
-        if (Math.hypot(x + 0.5 - Z[k].x, y + 0.5 - Z[k].y) < 8 && !m.bridge[y * N + x]) m.rock[y * N + x] = 0;
+        if (Math.hypot(x + 0.5 - Z[k].x, y + 0.5 - Z[k].y) < (L ? 6.3 : def.libera ? 10 : 8) && !m.bridge[y * N + x]) m.rock[y * N + x] = 0;
 
   // alture: in zone senza base, con due rampe
-  const free = [...Array(K).keys()].filter((k) => !home.includes(k)).sort((a, b) => dist(Z[a], { x: cx, y: cy }) - dist(Z[b], { x: cx, y: cy }));
+  const free = L ? L.high : [...Array(K).keys()].filter((k) => !home.includes(k)).sort((a, b) => dist(Z[a], { x: cx, y: cy }) - dist(Z[b], { x: cx, y: cy }));
   const high = [];
   for (const k of free) {
-    if (high.length >= (def.alture || 0)) break;
+    if (!L && high.length >= (def.alture || 0)) break;
     const near = Math.min(...Z.map((q, j) => (j === k ? 1e9 : dist(q, Z[k]) / 2)), Z[k].x, Z[k].y, N - Z[k].x, N - Z[k].y);
-    const rad = Math.min(7.5, near - 6.5);
+    const rad = Math.min(7.5, L ? Math.max(4.7, near - 5) : near - 6.5);
     if (rad < 3.8) continue;
     const d0 = doors.slice().sort((p, q) => dist(p, Z[k]) - dist(q, Z[k]));
-    const a0 = Math.atan2(d0[0].y - Z[k].y, d0[0].x - Z[k].x);
-    hill(m, N, Z[k], rad, [a0, a0 + Math.PI * (0.75 + r() * 0.5)]);
+    const a0 = d0.length ? Math.atan2(d0[0].y - Z[k].y, d0[0].x - Z[k].x) : Math.atan2(cy - Z[k].y, cx - Z[k].x) + 0.6;
+    let a1 = a0 + Math.PI * (0.75 + r() * 0.5);
+    if (L) {
+      // le rampe guardano i passaggi della zona: la seconda verso quello più opposto alla prima
+      const turn = (d) => Math.abs(Math.atan2(Math.sin(d), Math.cos(d))),
+        near = doors.filter((d) => dist(d, Z[k]) < 17).map((d) => Math.atan2(d.y - Z[k].y, d.x - Z[k].x)).sort((p, q) => turn(q - a0) - turn(p - a0));
+      if (near.length > 1 && turn(near[0] - a0) > 1) a1 = near[0];
+    }
+    hill(m, N, Z[k], rad, [a0, a1]);
     high.push(k);
   }
   // sassi, boschetti e stagni sparsi
   const kinds = def.sassi || [ROCK, WOOD];
-  for (let n = 0, tries = 0; n < (def.quanti ?? K) && tries < 400; tries++) {
+  for (let n = 0, tries = 0; n < (def.quanti ?? (L ? K / 2 : K)) && tries < 400; tries++) {
     const p = { x: 5 + r() * (N - 10), y: 5 + r() * (N - 10) },
       rad = 1.3 + r() * 1.6;
     if (home.some((k) => dist(p, Z[k]) < 14) || doors.some((d) => dist(p, d) < 9)) continue;
@@ -284,7 +342,7 @@ function terrain(def, N, m, seed) {
     for (const i of cells) m.rock[i] = kind;
     n++;
   }
-  return { homes: home.map((k) => Z[k]), doors };
+  return { homes: home.map((k) => Z[k]), doors, zone, Z };
 }
 
 // altopiano rotondo con le sue rampe
@@ -358,7 +416,7 @@ function clear(m, N, p, r) {
   return true;
 }
 // Sceglie dove mettere il cobalto e quanto. homes: i centri di comando.
-export function placeCobalt(m, N, homes, seed, opts = {}) {
+export function placeCobalt(m, N, homes, seed, opts = {}, land) {
   const r = rngOf(seed * 7919 + 13),
     T = homes.length,
     walk = homes.map((h) => walkFrom(m, N, h.x, h.y));
@@ -375,6 +433,44 @@ export function placeCobalt(m, N, homes, seed, opts = {}) {
     return null;
   });
   if (own.includes(null)) return null;
+  const worthOf = (set) => homes.map((_, t) => set.reduce((s, p) => s + p.amt * Math.exp(-p.d[t] / (N * 0.45)), 0));
+  if (opts.piano) {
+    // miniere decise dal disegno: ogni zona la sua. Dentro la zona il punto esatto cambia, e quelle
+    // facoltative compaiono in metà delle partite
+    const sites = [];
+    for (const o of opts.piano.ore) {
+      const c = land.Z[o.z];
+      let best = null,
+        bd = 1e9;
+      for (let k = 0; k < 260; k++) {
+        const R = 2 + (k / 260) * 13,
+          a = r() * 6.283,
+          q = Math.sqrt(r()) * R,
+          p = { x: c.x + Math.cos(a) * q, y: c.y + Math.sin(a) * q };
+        if (p.x < 5 || p.y < 5 || p.x > N - 5 || p.y > N - 5 || land.zone[Math.floor(p.y) * N + Math.floor(p.x)] !== o.z || !clear(m, N, p, 3.4)) continue;
+        if (own.some((w) => dist(w, p) < 9) || sites.some((w) => dist(w, p) < 9)) continue;
+        const d = r() * 3 + k / 90;
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+      if (!best) return null;
+      best.d = walk.map((w) => at(w, best));
+      if (best.d.some((d) => d < 0)) return null;
+      sites.push({ ...best, amt: o.amt, may: o.may, g: o.g });
+    }
+    const on = {}; // le gemelle compaiono insieme, così nessuno è favorito
+    for (const p of sites) if (p.may && on[p.g] === undefined) on[p.g] = r() < 0.5;
+    const set = sites.filter((p) => !p.may || on[p.g]),
+      w = worthOf(set);
+    return finish(set, Math.max(...w) / Math.min(...w) - 1);
+  }
+  function finish(best, bs) {
+    own.forEach((p) => putField(m, N, p, 3.2, 1.7, p.a + Math.PI / 2, opts.casa || 2600));
+    for (const p of best) putField(m, N, p, 2.3 + p.amt / 2600, 1.6 + p.amt / 5200, r() * 3.2, p.amt);
+    return { refs: own.map((p, t) => ({ gx: Math.round(homes[t].x + Math.cos(p.a) * 5.4 - 1.5), gy: Math.round(homes[t].y + Math.sin(p.a) * 5.4 - 1.5) })), bad: bs };
+  }
   // luoghi possibili per le altre: ovunque ci sia posto, bordi, angoli e alture compresi
   const spots = [];
   for (let k = 0; k < 900 && spots.length < 90; k++) {
@@ -395,9 +491,20 @@ export function placeCobalt(m, N, homes, seed, opts = {}) {
     }
     if (set.length < Math.min(want, T + 1)) continue;
     // ricchezza alla portata di ciascuno e strada per la prima miniera fuori casa
-    const worth = homes.map((_, t) => set.reduce((s, p) => s + p.amt * Math.exp(-p.d[t] / (N * 0.45)), 0)),
-      first = homes.map((_, t) => Math.min(...set.map((p) => p.d[t])));
-    const bad = Math.max(...worth) / Math.min(...worth) - 1 + (Math.max(...first) / Math.min(...first) - 1) * 0.6 + (want - set.length) * 0.3;
+    // si pareggia: un po' più ricche le miniere vicine a chi ha di meno, un po' più povere quelle di chi ha di più
+    let worth = worthOf(set);
+    for (let q = 0; q < 8 && Math.max(...worth) > Math.min(...worth) * 1.1; q++) {
+      const lo = worth.indexOf(Math.min(...worth)),
+        hi = worth.indexOf(Math.max(...worth)),
+        lean = (p) => p.d[lo] - p.d[hi];
+      const a = set.reduce((x, y) => (lean(y) < lean(x) ? y : x)),
+        b = set.reduce((x, y) => (lean(y) > lean(x) ? y : x));
+      a.amt = Math.min(4800, Math.round(a.amt * 1.25));
+      b.amt = Math.max(1200, Math.round(b.amt * 0.8));
+      worth = worthOf(set);
+    }
+    const first = homes.map((_, t) => Math.min(...set.map((p) => p.d[t])));
+    const bad = Math.max(...worth) / Math.min(...worth) - 1 + (Math.max(...first) / Math.min(...first) - 1) * 0.6 + (want - set.length) * 0.08;
     if (bad < bs) {
       bs = bad;
       best = set;
@@ -405,48 +512,95 @@ export function placeCobalt(m, N, homes, seed, opts = {}) {
     if (bad < 0.12) break;
   }
   if (!best || bs > 0.9) return null;
-  own.forEach((p) => putField(m, N, p, 3.2, 1.7, p.a + Math.PI / 2, opts.casa || 2600));
-  for (const p of best) putField(m, N, p, 2.3 + p.amt / 2600, 1.6 + p.amt / 5200, r() * 3.2, p.amt);
-  return { refs: own.map((p, t) => ({ gx: Math.round(homes[t].x + Math.cos(p.a) * 5.4 - 1.5), gy: Math.round(homes[t].y + Math.sin(p.a) * 5.4 - 1.5) })), bad: bs };
+  return finish(best, bs);
 }
 
 // ---------------------------------------------------------------- mappa completa
+// Come si scambiano i posti le squadre: a coppie quando si gioca due contro due (gli alleati restano vicini).
+const SWAPS = {
+  2: [[0, 1], [1, 0]],
+  3: [[0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1]],
+  4: [[0, 1, 2, 3], [1, 0, 3, 2], [2, 3, 0, 1], [3, 2, 1, 0]],
+};
+// Gira o specchia la mappa finita: il disegno è lo stesso ma si guarda da un altro lato, così non si impara a memoria.
+function turnMap(m, N, t, k) {
+  if (!k) return t;
+  const at = (x, y) => {
+      if (k & 1) x = N - x;
+      if (k & 2) y = N - y;
+      return k & 4 ? [y, x] : [x, y];
+    },
+    cells = (a) => {
+      const o = a.slice();
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+          const [X, Y] = at(x + 0.5, y + 0.5);
+          o[Math.floor(Y) * N + Math.floor(X)] = a[y * N + x];
+        }
+      return o;
+    },
+    spot = (p) => {
+      const [x, y] = at(p.x, p.y);
+      return { ...p, x, y };
+    };
+  for (const q of ['rock', 'noBuild', 'bridge', 'hgt']) m[q] = cells(m[q]);
+  m.bridges = m.bridges.map((b) => {
+    const [x0, y0] = at(b.x, b.y),
+      [x1, y1] = at(b.x + Math.cos(b.an), b.y + Math.sin(b.an));
+    return { ...b, x: x0, y: y0, an: Math.atan2(y1 - y0, x1 - x0) };
+  });
+  return { homes: t.homes.map(spot), doors: t.doors.map(spot), Z: t.Z.map(spot), zone: cells(t.zone) };
+}
 const cache = {}; // seme del terreno buono per ogni mappa: si cerca una volta sola
 export function generate(id, def, N, blank, seed) {
+  if (def.piano) {
+    const m = blank(),
+      t = turnMap(m, N, terrain({ ...def, basi: def.piano.homes.length }, N, m, def.seme || 1), seed % 8),
+      set = SWAPS[t.homes.length],
+      homes = set[Math.floor(seed / 8) % set.length].map((k) => t.homes[k]);
+    let c = null;
+    for (let s = 0; s < 60 && !c; s++) c = placeCobalt(m, N, homes, seed + s * 1009, def, t);
+    if (!c) throw new Error('cobalto senza posto: ' + id);
+    return finishMap(m, N, t, homes, c);
+  }
   for (let k = cache[id] || 0; k < 400; k++) {
     const m = blank(),
       t = terrain(def, N, m, def.seme * 1000 + k);
     if (!t) continue;
-    const walk = walkFrom(m, N, t.homes[0].x, t.homes[0].y);
-    const d = t.homes.slice(1).map((h) => walk[Math.floor(h.y) * N + Math.floor(h.x)]);
+    const far = t.homes.map((h) => walkFrom(m, N, h.x, h.y)),
+      d = [];
+    t.homes.forEach((h, i) => t.homes.forEach((g, j) => j > i && d.push(far[i][Math.floor(g.y) * N + Math.floor(g.x)])));
     if (d.some((v) => v < 0)) continue;
-    // a tre basi: nessuna molto più vicina delle altre
+    // con più di due basi: ognuna ha il nemico più vicino a una distanza simile
     if (t.homes.length > 2) {
-      const w1 = walkFrom(m, N, t.homes[1].x, t.homes[1].y);
-      d.push(w1[Math.floor(t.homes[2].y) * N + Math.floor(t.homes[2].x)]);
-      if (Math.max(...d) > Math.min(...d) * 1.6) continue;
+      const near = far.map((w, i) => Math.min(...t.homes.map((g, j) => (j === i ? 1e9 : w[Math.floor(g.y) * N + Math.floor(g.x)]))));
+      if (Math.max(...near) > Math.min(...near) * (1.5 + k * 0.01)) continue; // più si cerca, più ci si accontenta
     }
     m.detour = d[0] / dist(t.homes[0], t.homes[1]);
-    if (m.detour < (def.giro || 1)) continue;
+    if (m.detour < (def.giro || 1) - k * 0.005) continue;
     // il terreno va bene se ci sta anche il cobalto: si prova con un seme fisso, poi con quello della partita
     if (cache[id] === undefined) {
       let good = 0;
-      for (let s = 1; s <= 6; s++) if (placeCobalt({ ...m, crystal: m.crystal.slice(), fieldOf: m.fieldOf.slice(), fields: [] }, N, t.homes, s, def)) good++;
-      if (good < 6) continue;
+      const tries = def.libera ? 1 : 6; // campo libero: serve una volta sola
+      for (let s = 1; s <= tries; s++) if (placeCobalt({ ...m, crystal: m.crystal.slice(), fieldOf: m.fieldOf.slice(), fields: [] }, N, t.homes, s, def)) good++;
+      if (good < tries) continue;
       cache[id] = k;
     }
     // le basi cambiano di posto da una partita all'altra
-    const turn = seed % t.homes.length,
-      homes = t.homes.map((_, i) => t.homes[(i + turn) % t.homes.length]);
+    const set = SWAPS[t.homes.length],
+      homes = set[seed % set.length].map((q) => t.homes[q]);
     let c = null;
     for (let s = 0; s < 40 && !c; s++) c = placeCobalt(m, N, homes, seed + s * 1009, def);
     if (!c) continue;
-    m.bases = homes.map((h) => ({ gx: Math.round(h.x - 2), gy: Math.round(h.y - 2) }));
-    m.refs = c.refs;
-    m.doors = t.doors;
-    m.reach = walk.map((d) => (d >= 0 ? 1 : 0)); // celle raggiungibili a piedi
-    m.bad = c.bad;
-    return m;
+    return finishMap(m, N, t, homes, c);
   }
   throw new Error('mappa impossibile: ' + id);
+}
+function finishMap(m, N, t, homes, c) {
+  m.bases = homes.map((h) => ({ gx: Math.round(h.x - 2), gy: Math.round(h.y - 2) }));
+  m.refs = c.refs;
+  m.doors = t.doors;
+  m.reach = walkFrom(m, N, t.homes[0].x, t.homes[0].y).map((d) => (d >= 0 ? 1 : 0)); // celle raggiungibili a piedi
+  m.bad = c.bad;
+  return m;
 }

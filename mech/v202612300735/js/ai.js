@@ -48,7 +48,8 @@ export function skillParams(skill) {
     turretLv: s < 0.15 ? 1 : s < 0.5 ? 2 : 3,
     factories: s < 0.3 ? 1 : s < 0.55 ? 2 : s < 0.9 ? 3 : 4,
     multi: s >= 0.35, // porta avanti più progetti insieme e non lascia cobalto fermo
-    harv: s < 0.2 ? 1 : 2, // raccoglitori per raffineria (efficienza economica)
+    harv: s < 0.16 ? 1 : 2, // raccoglitori per raffineria (efficienza economica)
+    harvT: s < 0.2 ? 220 : 0, // da quando pensa al secondo raccoglitore: il salto fra i primi livelli resta dolce
     scout: s >= 0.1, // usa l'esploratore
     fix: s >= 0.3, // manda in officina i mech malconci
     defend: s >= 0.08, // richiama l'esercito quando la base è attaccata
@@ -149,6 +150,9 @@ export class AI {
     const c = s.teams.filter((T) => !T.out && s.foes(T.id, this.team));
     if (!c.length) return;
     this.foeT = c[c.length > 1 ? Math.floor(this.rng() * c.length) : 0].id;
+    // chi ha un alleato colpisce lo stesso avversario: due contro uno rende di più
+    const pal = s.ais.find((a, t) => a && a !== this && a.foeT !== undefined && !s.foes(t, this.team) && !s.teams[t].out && !s.teams[a.foeT].out);
+    if (pal && this.skill > 0.3) this.foeT = pal.foeT;
     const b = s.map.bases[this.foeT];
     this.foeAt = s.time;
     this.enemyGuess = s.map.doors ? null : { x: b.gx + 2, y: b.gy + 2 };
@@ -266,7 +270,7 @@ export class AI {
     const s = this.sim,
       now = s.time;
     for (const u of s.units) {
-      if (!s.foes(u.team, this.team) || !s.visible(this.team, u.x, u.y)) continue;
+      if (!s.foes(u.team, this.team) || !s._sees(this.team, u)) continue;
       if (u.kind === 'mech' && !this.seen.has(u.id) && !this.mem.ids.includes(u.id)) {
         const m = this.mem;
         m.n++;
@@ -317,7 +321,7 @@ export class AI {
     const refs = this.mine('raffineria'),
       refsAll = this.mine('raffineria', true);
     // raccoglitori
-    const wantH = Math.min(refs.length * HARV_PER_REF, refs.length * P.harv);
+    const wantH = refs.length * Math.min(HARV_PER_REF, now < P.harvT ? 1 : P.harv);
     if (refs.length && s.harvCount(this.team) < wantH && T.money >= HARV.cost)
       s.cmd(this.team, { c: 'harvester' });
     if (refs.length && !s.harvCount(this.team) && T.money < HARV.cost) {
@@ -394,7 +398,7 @@ export class AI {
     const income = s.harvCount(this.team) > 0 && fields.some((f) => f.total > 0);
     // chi è abile non rimanda all'infinito i potenziamenti per avere un'altra miniera
     if (P.multi && fabs.length && activeRefs > 1 && Object.keys(T.tech).length < now / 110 && this.research(labs, nMech, safe)) return;
-    for (let want of P.multi ? wants : wants.slice(0, 1)) {
+    for (let want of P.multi || P.settle ? wants : wants.slice(0, 1)) {
       if (want === 'torretta') want = this.turretType();
       const cost = BUILDINGS[want].cost;
       const spot = T.money >= cost ? this.spotFor(want, fields, refsAll, tors) : null;
@@ -412,12 +416,12 @@ export class AI {
         this.reserve = cost;
         return;
       }
-      if ((nMech >= 3 || want === 'fabbrica') && (income || want === 'fabbrica') && (!P.multi || T.money < cost)) {
+      if ((nMech >= 3 || want === 'fabbrica') && (income || want === 'fabbrica') && (!(P.multi || P.settle) || T.money < cost)) {
         this.reserve = cost;
         return;
       }
     }
-    if (wants.length && !P.multi) return;
+    if (wants.length && !P.multi && !P.settle) return;
     if (this.research(labs, nMech, safe)) return;
     this.upgradeTurrets(tors);
   }
@@ -493,7 +497,8 @@ export class AI {
       );
       if (far.length)
         spot = this.findSpot(want, far[0].x, far[0].y, 3, 6, (this.enemyGuess || this.rally).x, (this.enemyGuess || this.rally).y);
-      if (!spot) {
+      // se accanto alla miniera non c'è posto non se ne accumulano altre in casa
+      if (!spot && tors.length < P.turrets) {
         const side = tors.length ? (tors.length % 2 ? 0.7 : -0.7) : 0;
         const a = Math.atan2(this.rally.y - this.home.y, this.rally.x - this.home.x) + side;
         spot = this.findSpot(want, this.home.x + Math.cos(a) * 7, this.home.y + Math.sin(a) * 7, 0, 5);
@@ -508,8 +513,8 @@ export class AI {
   tree() {
     if (this.path) return this.path;
     const T = tribeOf(this.tribe);
-    if (T.tree) return (this.path = T.tree);
     const one = (a) => a[Math.floor(this.rng() * a.length)];
+    if (T.tree) return (this.path = T.tree);
     if (T.adapt) {
       // la tribù che impara risponde alla base che ha visto di più, in questa partita o nelle precedenti
       const m = this.mem,
@@ -528,6 +533,22 @@ export class AI {
     const base = one(MAINS.v),
       gun = one(MAINS.a);
     return (this.path = [gun, base, one(tipsOf(gun)), one(tipsOf(base))]);
+  }
+  // Terzo passo: costa molto e nelle partite corte non ripaga. Lo fa solo chi ha già un esercito e cobalto che avanza;
+  // la tribù sceglie la sua evoluzione (ends), le altre una a caso.
+  lastStep(tech) {
+    const s = this.sim,
+      T = s.teams[this.team];
+    if (this.P.research < 4 || this.skill < 0.4 || s.mechCount(this.team) < Math.min(10, this.armyCap() - 2)) return '';
+    const tips = this.tree().filter((k) => RESEARCH[k].step === 2 && tech[k]);
+    this.ends = this.ends || {};
+    for (const k of tips) {
+      const own = tribeOf(this.tribe).ends || [],
+        o = tipsOf(k);
+      const e = (this.ends[k] = this.ends[k] || o.find((q) => own.includes(q)) || o[Math.floor(this.rng() * o.length)]);
+      if (!researchBlock(tech, e) && T.money >= RESEARCH[e].cost + 150) return e;
+    }
+    return '';
   }
   // risposta della tribù che impara alla base nemica che vede di più adesso
   answer(top) {
@@ -567,7 +588,7 @@ export class AI {
   }
   nextResearch() {
     const tech = this.sim.techAll(this.team);
-    if (Object.keys(tech).length >= this.P.research) return '';
+    if (Object.keys(tech).length >= this.P.research) return this.lastStep(tech);
     return this.tree().find((k) => !tech[k] && !researchBlock(tech, k)) || '';
   }
   // compra la prossima ricerca; restituisce true se sta mettendo da parte il cobalto
@@ -717,7 +738,7 @@ export class AI {
     let best = null,
       bs = 1e9;
     for (const e of s.units) {
-      if (!s.foes(e.team, this.team) || !s.visible(this.team, e.x, e.y)) continue;
+      if (!s.foes(e.team, this.team) || !s._sees(this.team, e)) continue;
       // chi piomba sulle miniere abbatte prima di tutto i raccoglitori
       if (e.kind !== 'mech' && !this.P.airRaid) continue;
       if (Math.hypot(e.x - cx, e.y - cy) > 12) continue;
@@ -747,6 +768,8 @@ export class AI {
   lostWave() {
     if (!this.P.smart || !this.waveV) return;
     this.needV = this.sim.teams[this.team].stats.bKills - this.waveK >= 2 ? 0 : this.waveV * 1.5;
+    // solo i più intelligenti, dopo un attacco fallito, la volta dopo provano da un'altra parte
+    if (this.needV && this.skill >= 0.8 && !this.P.mass && this.target) this.bad = { x: this.target.x, y: this.target.y, t: this.sim.time };
     this.waveV = 0;
   }
   siege(army, cx, cy) {
@@ -814,9 +837,11 @@ export class AI {
     let foe = 0,
       threat = null,
       threatD = 1e9;
-    const myB = s.buildings.filter((b) => b.team === team);
+    // con abbastanza mech si corre in aiuto anche dell'alleato
+    const help = P.smart > 0 && army.length >= 5 && this.state !== 'attack' && this.state !== 'retreat',
+      myB = s.buildings.filter((b) => b.team === team || (help && !s.foes(b.team, team)));
     for (const e of s.units) {
-      if (!s.foes(e.team, team) || !s.visible(team, e.x, e.y) || e.kind !== 'mech') continue;
+      if (!s.foes(e.team, team) || !s._sees(team, e) || e.kind !== 'mech') continue;
       if (Math.hypot(e.x - cx, e.y - cy) < 13) foe += this.strengthOf(e);
       for (const b of myB) {
         const d = Math.hypot(e.x - b.x, e.y - b.y);
@@ -864,7 +889,7 @@ export class AI {
         }
         const ready = army.filter((u) => Math.hypot(u.x - this.rally.x, u.y - this.rally.y) < 9).length;
         // senza più entrate non ha senso aspettare: si attacca con quello che c'è
-        const income = s.fields.some(
+        const income = s.knownFields(team).some(
           (f) =>
             f.total > 0 &&
             s.buildings.some(
@@ -959,22 +984,25 @@ export class AI {
           s.cmd(team, { c: 'move', ids, x: this.rally.x, y: this.rally.y });
           break;
         }
+        // "arrivati" vuol dire che c'è una buona parte dell'ondata: chi è rimasto indietro non deve tenere fermi gli altri
+        const at = (p, d) => army.filter((u) => Math.hypot(u.x - p.x, u.y - p.y) < d).length >= Math.max(1, army.length * 0.4);
         // bersaglio: si sceglie a inizio ondata e si tiene finché non è distrutto
         let tgt = known.find((k) => k.id === this.tgtId) || this.pickTarget(cx, cy);
         this.tgtId = tgt ? tgt.id : 0;
         if (!tgt) {
           tgt = this.enemyGuess;
           if (!tgt) {
-            if (this.wander && Math.hypot(cx - this.wander.x, cy - this.wander.y) < 7) this.wander = null;
+            if (this.wander && at(this.wander, 7)) this.wander = null;
             if (!this.wander) this.wander = this.unexplored(true) || { x: N / 2, y: N / 2 };
             tgt = this.wander;
-          } else if (s.visible(team, tgt.x, tgt.y) && Math.hypot(cx - tgt.x, cy - tgt.y) < 7) {
-            const f = this.unexplored() || s.fields[this.fieldI++ % s.fields.length];
+          } else if (s.visible(team, tgt.x, tgt.y) && at(tgt, 7)) {
+            const known = s.knownFields(this.team),
+              f = this.unexplored() || known[this.fieldI++ % known.length] || this.home;
             this.wander = { x: f.x, y: f.y };
           }
           if (this.wander) {
             tgt = this.wander;
-            if (Math.hypot(cx - tgt.x, cy - tgt.y) < 6) this.wander = null;
+            if (at(tgt, 6)) this.wander = null;
           }
         }
         if (P.stage && !this.staged && !this.engaged) {
@@ -1028,6 +1056,7 @@ export class AI {
       let v = P.smart ? VAL[k.type] - def / 900 - (far / N) * 0.7 : -far;
       if (P.mass && k.type === 'centro') v += 9;
       if (P.airRaid && k.type === 'raffineria') v += 0.5;
+      if (this.bad && this.sim.time - this.bad.t < 300 && Math.hypot(k.x - this.bad.x, k.y - this.bad.y) < 13) v -= 0.8;
       if (v > bs) {
         bs = v;
         best = { ...k, def };

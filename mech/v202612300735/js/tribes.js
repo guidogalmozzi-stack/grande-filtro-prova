@@ -1,7 +1,7 @@
 // Progetto Mech - le tribù avversarie: ognuna ha uno stile suo.
 // Lo stile cambia che cosa fa l'avversario (quando attacca, che mech e che torri preferisce), mai le sue
 // risorse, i prezzi o le regole: quelli sono uguali per tutti.
-//   tree: le quattro scelte nei due alberi (arma e base), nell'ordine in cui le fa; tur: preferenze per le torri
+//   tree: le quattro scelte nei due alberi (arma e base), nell'ordine in cui le fa; ends: le evoluzioni finali; tur: preferenze per le torri
 //   mod(P, s): ritocca i parametri di abilità; air: vola prima di tutto il resto; turUp: come migliora le torri; adapt: impara dallo stile del giocatore
 
 const R = Math.round;
@@ -18,6 +18,7 @@ export const TRIBES = {
     text: 'Piccole, veloci e impazienti. Chi le ha incontrate racconta di attacchi già nei primi minuti, e mai uno solo.',
     color: 0xffe02e,
     tree: ['corsa', 'cannone', 'turbo', 'perforante'],
+    ends: ['composito', 'uranio'],
     turUp: ['cadenza'],
     mod(P) {
       P.firstAttack *= 0.5;
@@ -35,6 +36,7 @@ export const TRIBES = {
     text: 'Occupano le miniere, piantano una torre accanto a ognuna e aspettano. Escono solo quando sono pronte: lente, corazzate e in venti.',
     color: 0xa8c42e,
     tree: ['pesante', 'cannone', 'fortezza', 'esplosivo'],
+    ends: ['colosso', 'onda'],
     turUp: ['corazza', 'gittata', 'grappolo'],
     mod(P, s) {
       // prima si allarga, poi finisce i potenziamenti, poi fa i mech: attacca solo con l'esercito al completo
@@ -58,6 +60,7 @@ export const TRIBES = {
     text: 'Niente armi da fuoco: si radunano in tanti, poi corrono tutti insieme verso il cuore della base. Vanno fermati prima che arrivino.',
     color: 0xf0263c,
     tree: ['lame', 'medio', 'balzo', 'assalto'],
+    ends: ['dilania', 'ariete'],
     mod(P, s) {
       P.mass = true; // un solo assalto enorme, dritto al centro di comando
       P.armyMax = Math.min(20, P.armyMax + 4);
@@ -78,6 +81,7 @@ export const TRIBES = {
     tur: { torretta: 1, lanciamissili: 1 },
     air: true,
     tree: ['volante', 'cannone', 'bombardiere', 'esplosivo'],
+    ends: ['incrociatore', 'automatico'],
     mod(P, s) {
       P.labT = Math.min(P.labT, 75);
       P.prodGap *= 0.7;
@@ -97,6 +101,7 @@ export const TRIBES = {
     color: 0xff7ab8,
     tur: { torretta: 0.4, lanciamissili: 3 },
     tree: ['missili', 'medio', 'assedio', 'blindata'],
+    ends: ['balistico', 'meccanico'],
     turUp: ['gittata'],
     mod(P) {
       P.labT *= 0.6;
@@ -109,6 +114,7 @@ export const TRIBES = {
     text: 'Pensano prima agli affari: miniere ovunque e pochi soldati. Ma con il tempo la loro ricchezza diventa un esercito.',
     color: 0x2fd07a,
     tree: ['laser', 'medio', 'elettrico', 'blindata'],
+    ends: ['fulmine', 'bastione'],
     mod(P) {
       P.expand = true;
       P.settle = P.scout = true;
@@ -125,6 +131,7 @@ export const TRIBES = {
     text: 'Non cercano la battaglia: le loro macchine a zampe scavalcano le pareti e colpiscono miniere e raccoglitori lontani dalla base.',
     color: 0x9a7bff,
     tree: ['zampe', 'laser', 'ragno', 'raggio'],
+    ends: ['tarantola', 'fusione'],
     mod(P) {
       P.prongs = true;
       P.raiders = 0.5; // parte di ogni ondata mandata contro le miniere

@@ -1,13 +1,12 @@
 // Progetto Mech - le mappe.
-// Le prime tre sono disegnate a mano e simmetriche; le altre le compone genera.js seguendo le regole di mappe.js.
+// Le prime tre sono semplici e simmetriche, per imparare; le altre sono i disegni di mappe.js, composti da genera.js.
 // Nessuna dipendenza da grafica o pagina.
 
-import { MORE_MAPS } from './mappe.js';
+import { MORE_MAPS, FREE, freeMap } from './mappe.js';
 import { generate } from './genera.js';
 
 // Lato della mappa in celle. Ogni mappa ha il suo: buildMap() lo imposta, e chi importa N vede sempre quello attuale.
 export let N = 72;
-export const N_MAX = 120;
 export function setSize(n) {
   N = n;
 }
@@ -235,9 +234,13 @@ export const MAPS = {
 Object.assign(MAPS, MORE_MAPS);
 
 // seed: il seme della partita, che decide dove si parte e dove sta il cobalto
+// la scheda di una mappa: della campagna, oppure un campo libero (il nome contiene tutto)
+export const mapDef = (id) => (String(id).startsWith('libera:') ? freeMap(id) : MAPS[id] || MAPS.altopiano);
+export { FREE };
 export function buildMap(id, seed = 1) {
-  const key = MAPS[id] ? id : 'altopiano',
-    def = MAPS[key];
+  const free = String(id).startsWith('libera:'),
+    key = free || MAPS[id] ? id : 'altopiano',
+    def = mapDef(key);
   N = def.size || 72;
   const m = def.gen ? generate(key, def.gen, N, blank, seed) : def.make();
   m.id = key;
