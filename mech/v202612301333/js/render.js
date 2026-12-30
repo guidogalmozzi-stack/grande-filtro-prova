@@ -783,7 +783,7 @@ export class Renderer {
     for (const d of this.debris) d.on = false;
     this.pAlive.fill(0);
     for (const b of this.beamList) b.on = false;
-    if (this.mapId !== sim.mapId) this._buildMap(sim);
+    if (this.mapId !== sim.mapId + '/' + sim.seed) this._buildMap(sim);
     this.setBuildMask(null);
     this.focus.length = 0;
     this.crystalBase = Int16Array.from(sim.crystal);
@@ -793,9 +793,11 @@ export class Renderer {
     this._fog(1, true);
   }
 
-  // rocce, terreno e luci della mappa: si rifanno solo quando la mappa cambia
+  // rocce, terreno e luci della mappa: si rifanno quando cambia la mappa o il seme (la stessa mappa può essere girata
+  // diversamente a ogni partita: riusare il disegno di prima farebbe passare i robot attraverso montagne e fiumi)
   _buildMap(sim) {
-    this.mapId = sim.mapId;
+    this.mapId = sim.mapId + '/' + sim.seed;
+    this.drawn = sim.rock.slice(); // il terreno disegnato, per le prove
     this._gridTextures();
     for (const m of this.land) {
       this.scene.remove(m);
