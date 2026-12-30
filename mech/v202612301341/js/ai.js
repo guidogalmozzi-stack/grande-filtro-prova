@@ -79,7 +79,8 @@ export class AI {
     this.team = team;
     this.skill = skill;
     this.tribe = opts.tribe || 'frontiera';
-    this.P = styleParams(skill, this.tribe);
+    this.keen = !!opts.keen; // sveglio: approfitta degli errori di chi ha davanti (dal livello 7 in poi)
+    this.P = this.params();
     this.rng = makeRng(seed * 7919 + team * 104729 + 13);
     if (opts.restore) {
       this._load(opts.restore);
@@ -121,6 +122,30 @@ export class AI {
     this.mem = { n: 0, ch: {}, wp: {}, ids: [] }; // tutto ciò che ha visto in questa partita
     this.pickFoe();
     this.setRally();
+  }
+
+  params() {
+    const P = styleParams(this.skill, this.tribe);
+    // la seconda miniera si apre presto; le Vespe no: loro puntano tutto sull'attacco
+    if (this.keen && this.tribe !== 'vespe') P.expandT *= 0.55;
+    return P;
+  }
+  // Ha esplorato, ha visto edifici nemici e nessun esercito: se con chi è pronto può prendersi qualcosa, parte subito.
+  // Non lo fanno le tribù che si chiudono in difesa, pensano prima agli affari o si radunano per un solo grande assalto.
+  chance(army, cx, cy) {
+    const s = this.sim,
+      P = this.P,
+      now = s.time;
+    if (!this.keen || P.fort || P.settle || P.mass || this.wantAir() || this.hold || this.tiny || now < 100 || now < (this.chanceT || 0)) return null;
+    const near = army.filter((u) => Math.hypot(u.x - this.rally.x, u.y - this.rally.y) < 12);
+    if (near.length < (P.airRaid ? 4 : 5) || !this.foeKnown().length) return null;
+    let foes = 0;
+    for (const e of this.seen.values()) if (e.kind === 'mech') foes++;
+    if (foes > 2) return null;
+    const t = this.pickTarget(cx, cy);
+    if (!t) return null;
+    const mine = near.reduce((n, u) => n + this.strengthOf(u), 0);
+    return mine > t.def * 1.5 + 200 ? t : null;
   }
 
   // Punto di raccolta e di guardia: poco fuori casa, sulla strada che porta al nemico (o al centro della mappa).
@@ -183,7 +208,7 @@ export class AI {
   adapt() {
     const T = tribeOf(this.tribe);
     if (!T.adapt) return;
-    const P = styleParams(this.skill, this.tribe),
+    const P = this.params(),
       F = this.profile || {},
       tur = Math.max(this.foeKnown().filter((k) => isTurret(k.type)).length, (F.turrets || 0) * 0.8),
       refs = Math.max(this.foeKnown().filter((k) => k.type === 'raffineria').length, F.refs || 0);
@@ -239,7 +264,7 @@ export class AI {
       else this[k] = v;
     }
     this.tribe = this.tribe || 'frontiera';
-    this.P = styleParams(this.skill, this.tribe);
+    this.P = this.params();
     this.keepTiny();
     if (!this.mem) this.mem = { n: 0, ch: {}, wp: {}, ids: [] };
     if (this.foeT === undefined) this.pickFoe();
@@ -918,7 +943,9 @@ export class AI {
         const whole = this.ready() && s.mechCount(team) >= this.armyCap() - 1;
         if (!whole || !this.wholeT) this.wholeT = whole ? now : 0;
         const enough = P.fort && !this.allIn ? whole && (ready >= army.length - 2 || now - this.wholeT > 60) : ready >= need || full || (this.allIn && ready >= Math.min(P.smart && now - this.incT < 60 ? 5 : 2, army.length) && (!P.smart || ready >= 3 || now - this.incT > 60));
-        if (!this.hold && now >= this.nextAttackT && strongEnough && enough) {
+        const open = now < this.nextAttackT || !strongEnough || !enough ? this.chance(army, cx, cy) : null;
+        if (open) this.chanceT = now + 60;
+        if (open || (!this.hold && now >= this.nextAttackT && strongEnough && enough)) {
           this.state = 'attack';
           this.stateT = now;
           this.engaged = false;
@@ -1041,13 +1068,18 @@ export class AI {
     const P = this.P,
       known = this.foeKnown(),
       VAL = { centro: 1.9, raffineria: 1.3, fabbrica: 1.1, laboratorio: 0.8, officina: 0.7, torretta: 0.3, lanciamissili: 0.4 };
+    const walls = known.filter((k) => isTurret(k.type)).length >= 3;
     let best = null,
       bs = -1e9;
     for (const k of known) {
-      let def = 0;
+      let def = 0,
+        towers = 0;
       for (const o of known) {
         const d = Math.hypot(o.x - k.x, o.y - k.y);
-        if (isTurret(o.type) && d < 10) def += 280;
+        if (isTurret(o.type) && d < 10) {
+          def += 280 + (this.keen ? 140 * ((o.lvl || 1) - 1) : 0);
+          towers++;
+        }
         else if (o.type === 'centro' && d < 7) def += 180;
       }
       for (const e of this.seen.values())
@@ -1056,6 +1088,8 @@ export class AI {
       let v = P.smart ? VAL[k.type] - def / 900 - (far / N) * 0.7 : -far;
       if (P.mass && k.type === 'centro') v += 9;
       if (P.airRaid && k.type === 'raffineria') v += 0.5;
+      // davanti a tante torrette si va sulla miniera meno protetta
+      if (this.keen && walls && k.type === 'raffineria' && towers < 2) v += 0.6;
       if (this.bad && this.sim.time - this.bad.t < 300 && Math.hypot(k.x - this.bad.x, k.y - this.bad.y) < 13) v -= 0.8;
       if (v > bs) {
         bs = v;

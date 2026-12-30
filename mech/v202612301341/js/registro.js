@@ -149,8 +149,11 @@ let busy = false,
 function pump() {
   if (busy || !queue.length || !enabled()) return;
   busy = true;
-  const body = queue[0];
+  const body = queue[0],
+    stop = new AbortController(), // con il telefono messo via un invio può restare appeso: dopo un po' si riprova
+    late = setTimeout(() => stop.abort(), 25000);
   fetch(URL, {
+    signal: stop.signal,
     method: 'POST',
     mode: 'no-cors',
     keepalive: document.hidden && body.length < 60000,
@@ -158,12 +161,14 @@ function pump() {
     body,
   })
     .then(() => {
+      clearTimeout(late);
       if (queue[0] === body) queue.shift();
       put(K_QUEUE, JSON.stringify(queue));
       busy = false;
       pump();
     })
     .catch(() => {
+      clearTimeout(late);
       busy = false;
       clearTimeout(retry);
       retry = setTimeout(pump, 30000);
@@ -171,3 +176,4 @@ function pump() {
 }
 setTimeout(pump, 3000);
 window.addEventListener('online', pump);
+document.addEventListener('visibilitychange', () => document.hidden || pump());
