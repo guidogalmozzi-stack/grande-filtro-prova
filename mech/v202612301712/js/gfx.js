@@ -362,7 +362,8 @@ function hazard(g, w, x, y, z, rotY = 0) {
 
 export function buildingModels() {
   const M = {};
-  {
+  for (const kind of ['', 'G', 'A', 'GA']) {
+    const big = kind.includes('G'); // G: fuoco o gittata, A: vita o corazza
     // ---- centro di comando (4x4)
     const g = new GB();
     slab(g, 4, 0.2);
@@ -399,26 +400,37 @@ export function buildingModels() {
     g.cyl(0.015, 0.015, 0.9, 4, { p: [1.0, 2.0, -1.0], c: BLACK });
     g.box(0.07, 0.07, 0.07, { p: [1.0, 2.46, -1.0], c: 0xff4040, glow: 1 });
     g.box(0.24, 0.9, 0.24, { p: [1.0, 1.2, -1.0], c: LIGHT });
+    if (kind.includes('A')) {
+      // piastre tutto attorno e spigoli rinforzati
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        if (i === 7 || i === 0) continue; // davanti c'è l'ingresso
+        g.box(0.95, 0.75, 0.16, { p: [Math.sin(a) * 1.72, 0.62, Math.cos(a) * 1.72], r: [0, a, 0], c: GREY });
+        g.box(0.7, 0.1, 0.2, { p: [Math.sin(a) * 1.72, 0.9, Math.cos(a) * 1.72], r: [0, a, 0], team: 1 });
+      }
+      g.cyl(1.42, 1.5, 0.22, 8, { p: [0, 1.28, 0], r: [0, Math.PI / 8, 0], c: GREY });
+    }
     const dish = new GB();
     dish.cyl(0.55, 0.16, 0.2, 8, { p: [0, 0.2, 0], r: [0.5, 0, 0], c: WHITE });
     dish.cyl(0.47, 0.1, 0.04, 8, { p: [0, 0.27, 0.035], r: [0.5, 0, 0], c: GREY });
     dish.cyl(0.02, 0.02, 0.34, 4, { p: [0, 0.38, 0.1], r: [0.5, 0, 0], c: BLACK });
     dish.box(0.08, 0.08, 0.08, { p: [0, 0.52, 0.18], team: 1, glow: 1 });
     dish.cyl(0.07, 0.09, 0.14, 6, { p: [0, 0.05, 0], c: DARK });
-    const gun = new GB();
-    gun.cyl(0.34, 0.4, 0.22, 8, { p: [0, 0.11, 0], c: DARK });
-    gun.tbox(0.5, 0.26, 0.46, 0.8, 0.8, { p: [0.02, 0.33, 0], c: WHITE });
-    gun.box(0.3, 0.06, 0.3, { p: [0, 0.48, 0], team: 1 });
-    for (const z of [-0.12, 0.12]) {
-      gun.tube(0.05, 0.6, 6, { p: [0.5, 0.33, z], c: BLACK });
-      gun.tube(0.07, 0.1, 6, { p: [0.78, 0.33, z], c: DARK });
+    const gun = new GB(),
+      q = big ? 1.75 : 1; // potenziato: una torre vera
+    gun.cyl(0.34 * q, 0.4 * q, 0.22, 8, { p: [0, 0.11, 0], c: DARK });
+    gun.tbox(0.5 * q, 0.26 * q, 0.46 * q, 0.8, 0.8, { p: [0.02, 0.2 + 0.13 * q, 0], c: WHITE });
+    gun.box(0.3 * q, 0.06, 0.3 * q, { p: [0, 0.22 + 0.26 * q, 0], team: 1 });
+    for (const z of big ? [-0.27, 0, 0.27] : [-0.12, 0.12]) {
+      gun.tube(0.05 * q, 0.6 * q, 6, { p: [0.5 * q, 0.2 + 0.13 * q, z], c: BLACK });
+      gun.tube(0.07 * q, 0.1 * q, 6, { p: [0.78 * q, 0.2 + 0.13 * q, z], c: DARK });
     }
-    M.centro = {
+    M['centro' + kind] = {
       body: g.build(),
       height: 2.6,
       parts: [
         { geo: dish.build(), pivot: [-1.0, 2.2, -1.0], kind: 'spin', speed: 0.9 },
-        { geo: gun.build(), pivot: [0, 1.9, 0], kind: 'aim', muzzle: 0.8, my: 0.33 },
+        { geo: gun.build(), pivot: [0, 1.9, 0], kind: 'aim', muzzle: 0.8 * q, my: 0.2 + 0.13 * q },
       ],
     };
   }

@@ -1,6 +1,7 @@
 // Progetto Mech - disegno della scena con three.js (WebGL).
 import * as THREE from '../vendor/three.module.js';
 import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, gunOf, isTurret } from './sim.js';
+import { HQ_CLOAK } from './albero.js';
 import * as GFX from './gfx.js';
 import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
 
@@ -1264,6 +1265,7 @@ export class Renderer {
       C = this.bCol.array,
       col = hex3(GFX.WEAPON_COLORS.laser);
     this.rays = 0;
+    this.rayVol = 0; // per il ronzio: il raggio più vicino al centro della visuale
     for (const u of sim.units) {
       if (u.wp !== 'laser' || u.dead || n >= this.BC) continue;
       const rs = this.units.get(u.id),
@@ -1295,6 +1297,7 @@ export class Renderer {
       C[n * 4 + 3] = -(0.2 + 0.025 * Math.sin(this.time * 40 + u.id));
       n++;
       this.rays++;
+      this.rayVol = Math.max(this.rayVol, 1 - Math.hypot(rs.x - this.cam.x, rs.z - this.cam.z) / (this.cam.dist * 1.1));
     }
     return n;
   }
@@ -1370,7 +1373,7 @@ export class Renderer {
             this.flash(mz.x, mz.y, mz.z, big ? 1.3 : 0.95, C_MUZZLE, 0.09);
             if (Math.random() < 0.6) this.sparks(e.tx + jx, th, e.ty + jz, 1, C_SPARK, 2);
           }
-          if (this.onSound) this.onSound(e.wp, e.x, e.y);
+          if (this.onSound && !(e.wp === 'laser' && src && !src.isB && !design(src.ch, src.wp, src.mods).W.chain)) this.onSound(e.wp, e.x, e.y);
           break;
         }
         case 'launch': {
@@ -1773,6 +1776,8 @@ export class Renderer {
             );
         }
       }
+      // il proprio quartier generale invisibile: un cerchio mostra da quanto vicino bisogna arrivare per scoprirlo
+      if (b.type === 'centro' && b.team === me && b.mods.includes('invisibile') && this.selection.has(b.id)) this._decal(b.x, b.y, HQ_CLOAK * 2, t * 0.2, C_MOVE, 0.7, 0);
       if (this.selection.has(b.id)) {
         this._decal(b.x, b.y, b.size * 1.12, 0, C_SEL, 0.9, 5);
         const gun = gunOf(b);
@@ -2237,6 +2242,9 @@ function remembered(k) {
   return { ...k, isB: true, hp: 1, maxHp: 1, done: k.done !== false, progress: k.progress ?? 1, aim: k.aim || 0, queue: [], up: null, res: null };
 }
 function mkey(b) {
+  // quartier generale: cannone più grosso con fuoco e gittata, piastre con vita e corazza
+  if (b.type === 'centro' && b.mods && b.mods.length)
+    return 'centro' + (b.mods.some((m) => m === 'fuoco' || m === 'gittata') ? 'G' : '') + (b.mods.some((m) => m === 'vita' || m === 'corazza') ? 'A' : '');
   return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }
 

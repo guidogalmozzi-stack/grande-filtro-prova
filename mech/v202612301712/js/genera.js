@@ -130,6 +130,18 @@ function terrain(def, N, m, seed) {
     for (let k = s.length ? s[s.length - 1] + 1 : 0; k < K; k++) if (s.every((q) => dist(Z[q], Z[k]) > N * far)) grow([...s, k]);
   };
   if (!L) grow([]);
+  // campo libero in due: ognuno nella sua metà (divisa in un verso o nell'altro), a qualunque distanza dai bordi, ma mai
+  // in due posti che si corrispondono girando o specchiando la mappa: sapere dov'è la propria base non dice dov'è l'altra
+  if (def.libera) {
+    const C = N / 2,
+      twin = (a, b) =>
+        [[N - a.x, N - a.y], [N - a.x, a.y], [a.x, N - a.y]].some(([x, y]) => Math.hypot(b.x - x, b.y - y) < N * 0.14),
+      split = (a, b) => (a.x - C) * (b.x - C) < 0 || (a.y - C) * (b.y - C) < 0;
+    for (let i = sets.length; i--; ) {
+      const h = sets[i].map((k) => Z[k]);
+      if (h.some((a, p) => h.some((b, q) => q > p && (T === 2 ? twin(a, b) || !split(a, b) : Math.hypot(N - a.x - b.x, N - a.y - b.y) < N * 0.1)))) sets.splice(i, 1);
+    }
+  }
   if (!L && !sets.length) return null;
   const home = L ? L.homes : pick(sets);
   // due contro due: gli alleati sono i vicini di casa (le prime due basi, poi le altre due)

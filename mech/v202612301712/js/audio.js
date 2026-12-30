@@ -98,6 +98,42 @@ export class Sound {
     s.start(t, Math.random() * 0.5);
     s.stop(t + dur + 0.02);
   }
+  // Raggio laser: un solo ronzio che resta acceso finché c'è almeno un raggio e cambia volume senza stacchi.
+  // Va chiamata a ogni fotogramma; vol 0 lo spegne dolcemente.
+  ray(vol) {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    let r = this.hum;
+    if (!r) {
+      if (vol <= 0.02) return;
+      const g = c.createGain(),
+        f = c.createBiquadFilter();
+      g.gain.value = 0;
+      f.type = 'lowpass';
+      f.frequency.value = 1500;
+      f.connect(g);
+      g.connect(this.master);
+      for (const [type, hz, k] of [['sawtooth', 148, 0.5], ['sawtooth', 149.5, 0.5], ['sine', 592, 0.55], ['sine', 1186, 0.22]]) {
+        const o = c.createOscillator(),
+          v = c.createGain();
+        o.type = type;
+        o.frequency.value = hz;
+        v.gain.value = k;
+        o.connect(v);
+        v.connect(f);
+        o.start();
+      }
+      r = this.hum = { g, v: -1, off: 0 };
+    }
+    // fra un nemico e il successivo il ronzio non si interrompe
+    const now = c.currentTime;
+    if (vol > 0.02) r.off = now + 0.35;
+    else if (now < r.off) return;
+    const v = vol > 0.02 ? 0.11 * Math.min(1, vol) : 0;
+    if (Math.abs(v - r.v) < 0.004 && !(v === 0 && r.v !== 0)) return;
+    r.v = v;
+    r.g.gain.setTargetAtTime(v, now, v ? 0.06 : 0.12);
+  }
   // vol: 0..1 secondo la distanza dal centro della visuale
   play(name, vol = 1) {
     if (!this.ctx || !this.sfxOn || this.ctx.state !== 'running' || vol <= 0.02) return;
@@ -111,10 +147,9 @@ export class Sound {
         this._noise(0.05, 0.22 * vol, 2600, 900, 1.5, 'bandpass');
         this._tone('square', 190, 90, 0.04, 0.07 * vol);
         break;
-      case 'laser':
-        // ronzio continuo: ogni pezzo si attacca al successivo
-        this._tone('sawtooth', 520, 470, 0.26, 0.035 * vol);
-        this._tone('sine', 1240, 1120, 0.26, 0.04 * vol);
+      case 'laser': // solo l'evoluzione elettrica: una scarica. Il raggio continuo ha un suono suo, ray()
+        this._noise(0.09, 0.16 * vol, 4200, 1500, 4, 'bandpass');
+        this._tone('sawtooth', 900, 260, 0.07, 0.03 * vol);
         break;
       case 'cannone':
         this._noise(0.22, 0.4 * vol, 900, 120);
