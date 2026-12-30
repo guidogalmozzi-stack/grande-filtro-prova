@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612301341/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612301405/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612301341/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612301405/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612301341/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612301405/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612301341/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612301405/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612301341/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612301405/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -74,7 +74,9 @@
   /* ---- in alto */
   #minimapBox { position: absolute; left: calc(8px + var(--sl)); top: calc(8px + var(--st)); width: 139px;
     height: 107px; overflow: hidden; }
-  #minimap { width: 136px; height: 104px; display: block; }
+  /* si vede e si tocca solo il rombo: negli angoli resta il campo */
+  #minimapBox { pointer-events: none; }
+  #minimap { width: 136px; height: 104px; display: block; pointer-events: auto; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
   #topbar { position: absolute; left: 50%; top: calc(8px + var(--st)); transform: translateX(-50%); height: 38px;
     padding: 0 6px; display: flex; align-items: center; white-space: nowrap; font: 700 21px/1 var(--title); }
   #topbar > div { display: flex; align-items: center; padding: 0 11px; height: 100%; }
@@ -430,7 +432,7 @@
 <div id="root">
   <canvas id="gl"></canvas>
   <div id="hud" class="hidden">
-    <div id="minimapBox" class="panel"><canvas id="minimap" width="272" height="208"></canvas></div>
+    <div id="minimapBox"><canvas id="minimap" width="272" height="208"></canvas></div>
     <div id="topbar" class="panel">
       <div><i class="gem"></i><span id="money">0</span></div>
       <div id="capBox" aria-label="Limite dei mech"><svg class="i"><use href="#i-mech"/></svg><span id="cap">0/20</span><small>mech</small><i class="q">?</i></div>
@@ -549,10 +551,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612301341/js/main.js"></script>
+<script type="module" src="v202612301405/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612301341";
+  const mine = "202612301405";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

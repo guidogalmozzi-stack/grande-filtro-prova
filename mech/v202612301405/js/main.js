@@ -210,9 +210,10 @@ function startMatch(level, saved) {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
-    rivals(L).forEach(({ tribe, skill }, i) => {
+    rivals(L).forEach(({ tribe, skill, keen }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
+        keen,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,

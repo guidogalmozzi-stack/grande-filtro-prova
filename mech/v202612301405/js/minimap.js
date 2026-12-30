@@ -45,7 +45,7 @@ function terrain(ctx, m, look, vis, explored, ore) {
       b = 0,
       a = 0;
     if (c >= 0) {
-      a = 240;
+      a = 255;
       if (m.rock[c]) {
         [r, gg, b] = m.rock[c] === WATER ? wa : m.rock[c] === WOOD ? tr : rk;
       } else if ((ore || m.crystal)[c] > 0) {
@@ -87,6 +87,19 @@ function square(ctx, x, y, s, fill) {
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = 1;
   ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+}
+
+// il rombo della mappa: tutto ciò che è fuori resta trasparente
+function diamond(ctx, inset) {
+  const w = MW * 2,
+    h = MH * 2,
+    k = (inset * h) / w;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, k);
+  ctx.lineTo(w - inset, h / 2);
+  ctx.lineTo(w / 2, h - k);
+  ctx.lineTo(inset, h / 2);
+  ctx.closePath();
 }
 
 export class Minimap {
@@ -176,7 +189,10 @@ export class Minimap {
       ctx.lineTo(x, y - 2);
       ctx.fill();
     }
-    // riquadro della visuale
+    // riquadro della visuale, solo dentro il rombo
+    ctx.save();
+    diamond(ctx, 0);
+    ctx.clip();
     const c = R.viewCorners();
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 2;
@@ -187,6 +203,16 @@ export class Minimap {
       else ctx.moveTo(x, y);
     }
     ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    // bordo della mappa: chiaro, con un filo scuro fuori, così si legge su ogni terreno e sul nero
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(6,12,20,0.9)';
+    ctx.lineWidth = 10;
+    diamond(ctx, 5);
+    ctx.stroke();
+    ctx.strokeStyle = '#a9d8ff';
+    ctx.lineWidth = 5;
     ctx.stroke();
     // richiami: cerchi che si allargano
     for (const p of G.pings) {
