@@ -894,6 +894,15 @@ export class Sim {
     for (const q of ref.queue) if (q.kind === 'harv') n++;
     return n;
   }
+  // Quanto rende un edificio: metà di tutto ciò che è costato (costruzione e potenziamenti), in proporzione alla vita
+  // rimasta. Ciò che è pagato ma non ancora finito (potenziamento, ricerca, mech in coda) torna per intero.
+  sellValue(b) {
+    let v = Math.round(((b.spent || BUILDINGS[b.type].cost) * 0.5 * b.hp) / b.maxHp);
+    if (b.up) v += b.up.cost;
+    if (b.res) v += b.res.cost;
+    for (const q of b.queue) v += q.cost;
+    return v;
+  }
   // c'è ancora cobalto a portata della raffineria?
   oreNear(ref) {
     return this.fields.some((f) => f.total > 0 && Math.hypot(f.x - ref.x, f.y - ref.y) < 14);
@@ -1140,10 +1149,7 @@ export class Sim {
       case 'sell': {
         const b = this.byId.get(c.bid);
         if (!b || !b.isB || b.team !== team || b.type === 'centro') return { ok: false };
-        let refund = Math.round(((b.spent || BUILDINGS[b.type].cost) * 0.5 * b.hp) / b.maxHp);
-        if (b.up) refund += b.up.cost;
-        if (b.res) refund += b.res.cost;
-        for (const q of b.queue) refund += q.cost;
+        const refund = this.sellValue(b);
         T.money += refund;
         this.ev({ t: 'sold', id: b.id, team, x: b.x, y: b.y, size: b.size, refund });
         this._removeBuilding(b);
