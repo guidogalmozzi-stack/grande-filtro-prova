@@ -1321,7 +1321,7 @@ export class Sim {
     let bd = 1e9;
     for (const f of this.knownFields(ref.team)) {
       const d = Math.hypot(f.x - ref.x, f.y - ref.y);
-      if (d < bd && f.total > 0) {
+      if (d < bd && f.total > 0 && !this.ais[ref.team]?.unsafe?.(f)) {
         bd = d;
         u.field = f.id;
       }
@@ -1357,7 +1357,8 @@ export class Sim {
     if (go && u.pathFor === 1 && this.blockedAt(go.x, go.y) && this.explored(u.team, go.x, go.y) && !this.paceAt(u, go.x, go.y)) {
       // il punto indicato al buio era dentro un ostacolo: si va nel posto libero più vicino
       [go.x, go.y] = this.nearestFree(go.x, go.y);
-      this._repath(u, go.x, go.y);
+      u.path = this._path(u, go.x, go.y);
+      u.pi = 0;
       return;
     }
     if (!u.path || u.pi >= u.path.length) return;
@@ -1376,7 +1377,10 @@ export class Sim {
     this._fog = null;
     if (!hit) return;
     const o = u.kind === 'mech' && u.pathFor === 1 ? u.order : null;
-    this._repath(u, o ? o.x : u.path[u.path.length - 2], o ? o.y : u.path[u.path.length - 1]);
+    // si riparte dal punto esatto in cui si è, senza tornare al centro della cella: scoprendo il terreno si cambia
+    // direzione camminando, mai un passo indietro
+    u.path = this._path(u, o ? o.x : u.path[u.path.length - 2], o ? o.y : u.path[u.path.length - 1]);
+    u.pi = 0;
   }
   // Un mech in viaggio che non avanza da un secondo: ricalcola, e se non basta passa fra i compagni.
   _unstick(u) {
@@ -1474,6 +1478,7 @@ export class Sim {
     t.hp -= amount;
     t.hurtT = this.tick;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
+    if (t.type === 'centro' && src) t.aggro = src;
     if (t.isB && !this.teams[srcTeam].firstHit) this.teams[srcTeam].firstHit = this.time;
     if (t.isB || t.kind === 'harv') {
       const L = this.teams[t.team].lastHit;
@@ -2082,14 +2087,19 @@ export class Sim {
       return;
     }
     if (b.repair) {
-      if (b.hp >= b.maxHp) b.repair = false;
-      else {
+      if (b.hp >= b.maxHp) {
+        b.repair = false;
+        this.ev({ t: 'repaired', id: b.id, team: b.team, x: b.x, y: b.y });
+      } else {
         const heal = Math.min(b.maxHp - b.hp, 25 * dt),
           cost = heal * 0.2;
         if (T.money >= cost) {
           T.money -= cost;
           b.hp += heal;
-        } else b.repair = false;
+        } else {
+          b.repair = false;
+          this.ev({ t: 'repaired', id: b.id, team: b.team, x: b.x, y: b.y, dry: true });
+        }
       }
     }
     if (b.type === 'officina') this._workshop(b, T, dt);
@@ -2257,9 +2267,9 @@ export class Sim {
     }
     for (const b of this.buildings) {
       for (const T of this.teams) {
-        if (T.id === b.team) continue;
-        const at = Math.floor(b.y) * N + Math.floor(b.x);
-        if (!T.vis[at]) continue;
+        if (T.id === b.team || !this._sees(T.id, b)) continue;
+        // visto un angolo si vede tutto: non si spara mai a un edificio che resta al buio
+        for (let y = b.gy; y < b.gy + b.size; y++) for (let x = b.gx; x < b.gx + b.size; x++) T.vis[y * N + x] = T.explored[y * N + x] = 1;
         let k = T.known.get(b.id);
         if (!k) {
           k = { id: b.id, team: b.team, type: b.type, x: b.x, y: b.y, gx: b.gx, gy: b.gy, size: b.size };

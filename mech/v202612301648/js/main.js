@@ -245,7 +245,7 @@ function startMatch(level, saved) {
   R.cam.x = cam ? cam.x : c.x + 5;
   R.cam.z = cam ? cam.z : c.y + 3;
   R.cam.dist = cam ? cam.dist : 27;
-  for (const id of ['start', 'levels', 'free', 'end', 'pause', 'brief']) show(id, false);
+  for (const id of ['start', 'levels', 'free', 'end', 'pause', 'brief', 'settings']) show(id, false);
   show('hud', true);
   closeTree();
   cancelPlacing();
@@ -404,6 +404,8 @@ function gameEvents(events) {
       note(name + ' pronto', { good: true, go: { x: e.x, y: e.y }, key: 'unit', ms: 3500 });
     } else if (e.t === 'fixed') {
       note('Riparazione finita', { good: true, go: { x: e.x, y: e.y }, key: 'fixed', ms: 3000 });
+    } else if (e.t === 'repaired') {
+      note(e.dry ? 'Cobalto finito: riparazione interrotta' : 'Edificio riparato', { good: !e.dry, alert: !!e.dry, go: { x: e.x, y: e.y }, key: 'fixed', ms: 3000 });
     } else if (e.t === 'upgraded') {
       note('Torre potenziata al livello ' + e.lvl, { good: true, go: { x: e.x, y: e.y }, key: 'up' });
     } else if (e.t === 'researched') {
@@ -484,6 +486,7 @@ function loop(ts) {
   }
   keysPan(dt);
   R.frame(dt, G.manual ? 1 : G.acc / TICK, running || G.over || !G.started || G.manual);
+  snd.ray(running ? R.rayVol || 0 : 0); // ronzio del raggio laser: tace in pausa
   updatePopups(dt);
   if (G.started) {
     hudT -= dt;
@@ -679,18 +682,18 @@ $('pLook').addEventListener('click', () => {
   G.menuOpen = false;
   setPaused(true);
 });
-$('pMusic').addEventListener('click', () => {
+for (const id of ['pMusic', 'sMusic']) $(id).addEventListener('click', () => {
   prefs.music = !prefs.music;
   snd.setMusic(prefs.music);
   store.savePrefs(prefs);
-  $('pMusic').classList.toggle('yes', prefs.music);
+  for (const k of ['pMusic', 'sMusic']) $(k).classList.toggle('yes', prefs.music);
   snd.play('click');
 });
-$('pSfx').addEventListener('click', () => {
+for (const id of ['pSfx', 'sSfx']) $(id).addEventListener('click', () => {
   prefs.sfx = !prefs.sfx;
   snd.setSfx(prefs.sfx);
   store.savePrefs(prefs);
-  $('pSfx').classList.toggle('yes', prefs.sfx);
+  for (const k of ['pSfx', 'sSfx']) $(k).classList.toggle('yes', prefs.sfx);
   snd.play('click');
 });
 $('pRestart').addEventListener('click', () => {
@@ -735,7 +738,7 @@ function showMenu() {
   clearNotes();
   G.sel.clear();
   menuScene();
-  for (const id of ['end', 'hud', 'pause', 'levels', 'free']) show(id, false);
+  for (const id of ['end', 'hud', 'pause', 'levels', 'free', 'settings']) show(id, false);
   const sv = store.hasMatch();
   show('continueBtn', !!sv);
   if (sv)
@@ -745,18 +748,46 @@ function showMenu() {
   showDataChoice();
   show('start', true);
 }
-// registro delle partite: si chiede una volta sola, poi si cambia dal pulsante nel menu
+// registro delle partite: si chiede una volta sola, poi si cambia nelle impostazioni
 function showDataChoice() {
   const ask = registro.available && !registro.asked();
   show('dataAsk', ask);
   show('startMenu', !ask);
-  show('dataBtn', registro.available && !ask);
-  $('dataBtn').textContent = 'Registro delle partite: ' + (registro.enabled() ? 'attivo' : 'spento');
+  show('setBtn', !ask);
 }
+// Impostazioni. Il registro si spegne solo con un secondo tocco di conferma, per non perdere dati per sbaglio
+let dataArm = false;
+function showSettings() {
+  $('sMusic').classList.toggle('yes', snd.musicOn);
+  $('sSfx').classList.toggle('yes', snd.sfxOn);
+  show('dataBtn', registro.available);
+  show('dataNote', registro.available);
+  $('dataBtn').classList.toggle('yes', registro.enabled());
+  $('dataBtn').classList.toggle('red', dataArm);
+  $('dataBtn').textContent = dataArm ? 'Spegnere davvero? Tocca ancora' : 'Invio dei dati delle partite';
+}
+$('setBtn').addEventListener('click', () => {
+  snd.play('click');
+  dataArm = false;
+  showSettings();
+  show('start', false);
+  show('settings', true);
+});
+$('setBack').addEventListener('click', () => {
+  snd.play('click');
+  show('settings', false);
+  show('start', true);
+});
+$('dataBtn').addEventListener('click', () => {
+  snd.play('click');
+  if (!registro.enabled()) registro.setEnabled(true);
+  else if (dataArm) registro.setEnabled(false);
+  dataArm = registro.enabled() && !dataArm && $('dataBtn').classList.contains('yes');
+  showSettings();
+});
 for (const [id, v] of [
   ['dataYes', () => true],
   ['dataNo', () => false],
-  ['dataBtn', () => !registro.enabled()],
 ]) {
   $(id).addEventListener('click', () => {
     snd.play('click');

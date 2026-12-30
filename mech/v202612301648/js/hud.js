@@ -123,7 +123,7 @@ function updateProd() {
     if (refs.length) h += card('harv', thumb('harv', ''), 'Raccoglitore', HARV.cost, '');
     // un solo modello di mech: quello scelto nei due alberi
     if (fabs.length) h += card('mech', thumb('mech', m.ch, m.wp), designName(m.ch, m.wp), D.cost, css(WEAPON_COLORS[m.wp]));
-    h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="name">Potenzia</div></div>';
+    h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="ring"><b></b></div><div class="name">Potenzia</div></div>';
     bar.innerHTML = h;
   }
   // code e avanzamento
@@ -175,6 +175,21 @@ function updateProd() {
       cancel.remove();
     }
     el.querySelector('.bar i').style.width = ((prog[k] || 0) * 100).toFixed(0) + '%';
+  }
+  // ricerca in corso: il pulsante cambia aspetto, l'anello si riempie e dice a che punto è
+  const tb = $('treeBtn');
+  if (tb) {
+    const jobs = sim.buildings.filter((b) => b.team === ME && b.res).map((b) => b.res.t / b.res.time),
+      pct = jobs.length ? Math.min(99, Math.floor(Math.max(...jobs) * 100)) : -1,
+      s = pct + '/' + jobs.length;
+    if (tb.dataset.s !== s) {
+      tb.dataset.s = s;
+      tb.classList.toggle('busy', pct >= 0);
+      tb.style.setProperty('--p', Math.max(0, pct) + '%');
+      tb.querySelector('.ring b').textContent = pct + '%';
+      tb.querySelector('.name').textContent = pct < 0 ? 'Potenzia' : jobs.length > 1 ? jobs.length + ' ricerche' : 'In ricerca';
+      tb.setAttribute('aria-label', 'Alberi dei potenziamenti' + (pct < 0 ? '' : ', ricerca in corso: ' + pct + '%'));
+    }
   }
   bar.classList.toggle('hidden', !!G.placing || G.designOpen);
 }
@@ -270,7 +285,7 @@ function buildingPanel(b) {
   let sub = b.done
     ? 'Integrità ' + Math.ceil(b.hp) + ' / ' + b.maxHp
     : 'In costruzione: ' + Math.floor(b.progress * 100) + '%';
-  let sig = 'b' + b.id + b.done + b.repair + canFix + arm;
+  let sig = 'b' + b.id + b.done + (b.repair && canFix) + canFix + arm;
   if (isTurret(b.type) && b.done) {
     const g = gunOf(b),
       nx = TURRET_LV[b.type][b.lvl],
@@ -319,14 +334,18 @@ function buildingPanel(b) {
     } else sub += '<br>I mech nuovi vanno alla bandiera.';
   } else if (b.type === 'officina' && b.done) {
     const worn = wornUnits(),
-      here = worn.filter((u) => (u.kind === 'harv' ? u.hs === 'fix' && u.fixAt : u.order.type === 'fix' && u.order.bid) === b.id);
+      here = worn.filter((u) => inShop(u, b.id)),
+      rest = worn.filter((u) => !inShop(u)); // quelli non ancora mandati in un'officina
     if (here.length) sub += '<br>' + (b.dry ? 'In attesa di cobalto. ' : '') + 'In riparazione o in arrivo: ' + here.length + '.';
     sub += worn.length
       ? '<br>Danneggiati: ' + worn.length + '. Ripararli tutti costa ' + GEM + Math.ceil(worn.reduce((n, u) => n + fixCost(u), 0))
       : '<br>Nessun robot danneggiato.';
     sub += '<br>Per mandarne solo alcuni, sceglili e tocca l’officina.';
-    main = btn('fixall', 'fix', 'Ripara i robot', worn.length ? 'gold' : 'off');
-    sig += 'o' + !!worn.length;
+    // tutti già mandati: il pulsante dice che ci si sta lavorando, e ritoccarlo non cambia niente
+    main = here.length && !rest.length
+      ? btn('fixall', 'fix', 'In riparazione: ' + here.length, 'busy')
+      : btn('fixall', 'fix', here.length ? 'Ripara altri ' + rest.length : 'Ripara i robot', rest.length ? 'gold' : 'off');
+    sig += 'o' + here.length + '/' + rest.length;
   } else if (b.type === 'centro') {
     sub += '<br>Difende la zona. Se cade, la partita è persa.';
   } else if (b.type === 'raffineria' && b.done) {
@@ -343,11 +362,13 @@ function buildingPanel(b) {
   if (b.done)
     small +=
       '<div class="btn col' +
-      (b.repair ? ' on' : '') +
+      (b.repair && canFix ? ' busy' : '') +
       (canFix ? '' : ' off') +
       '" data-a="repair">' +
-      icon('fix') +
-      'Ripara</div>';
+      // in corso: percentuale che sale e la scritta dice che cosa succede toccando
+      (b.repair && canFix ? '<b class="fixp"></b>Ferma' : icon('fix') + 'Ripara') +
+      '</div>';
+  if (b.repair && canFix) sub += '<br>Riparazione in corso.';
   if (b.type !== 'centro')
     small +=
       '<div class="btn col sell' +
@@ -356,6 +377,12 @@ function buildingPanel(b) {
       '<span>' + (arm ? 'Sicuro?' : 'Vendi') + '</span><b class="gain"></b></div>';
   return { title, sub, body, row: main + small, sig, gain: b.type === 'centro' ? 0 : sim.sellValue(b) };
 }
+// un robot già in officina o che ci sta andando (bid: proprio in quella)
+const inShop = (u, bid) => {
+  const at = u.kind === 'harv' ? u.hs === 'fix' && u.fixAt : u.order.type === 'fix' && u.order.bid;
+  return bid ? at === bid : !!at;
+};
+let fixTap = 0; // quando si è avviata l'ultima riparazione: un doppio tocco non deve fermarla
 const wornUnits = () => G.sim.units.filter((u) => u.team === ME && u.hp < u.maxHp);
 export function sendToFix(units, b) {
   const r = G.sim.cmd(ME, { c: 'fix', ids: units.map((u) => u.id), bid: b.id });
@@ -415,6 +442,14 @@ function updateSel() {
   }
   box.children[1].textContent = p.title;
   if (box.children[2].innerHTML !== p.sub) box.children[2].innerHTML = p.sub;
+  const fp = box.querySelector('.fixp');
+  if (fp) {
+    const v = Math.min(99, Math.floor((s.b.hp / s.b.maxHp) * 100)) + '%';
+    if (fp.textContent !== v) {
+      fp.textContent = v;
+      fp.parentNode.style.setProperty('--p', v);
+    }
+  }
   // quanto rende la vendita in questo momento (cambia con la vita dell'edificio)
   const gain = box.querySelector('.gain');
   if (gain && gain.dataset.v !== String(p.gain)) {
@@ -450,7 +485,11 @@ $('selinfo').addEventListener('click', (e) => {
     if (a === 'flagown') G.flagMode = b.id;
     else note('Questa fabbrica segue la bandiera comune', { key: 'flag' });
   }
-  else if (a === 'fixall' && b) sendToFix(wornUnits(), b);
+  else if (a === 'fixall' && b) {
+    const rest = wornUnits().filter((u) => !inShop(u));
+    if (rest.length) sendToFix(rest, b);
+    else note(wornUnits().length ? 'Riparazione già in corso' : 'Nessun robot danneggiato', { key: 'fix' });
+  }
   else if (a === 'tree') openTree();
   else if (a === 'up' && b) {
     const r = sim.cmd(ME, { c: 'upgrade', bid: b.id, key: el.dataset.k });
@@ -462,9 +501,13 @@ $('selinfo').addEventListener('click', (e) => {
       snd.play('error');
     }
   } else if (a === 'repair' && b) {
-    const r = sim.cmd(ME, { c: 'repair', bid: b.id });
     if (b.hp >= b.maxHp) note('Edificio già integro', { key: 'fix' });
-    else if (r.ok && b.repair) note('Riparazione avviata: costa cobalto', { key: 'fix' });
+    else if (b.repair && performance.now() - fixTap < 800) return;
+    else {
+      const r = sim.cmd(ME, { c: 'repair', bid: b.id, on: !b.repair });
+      if (r.ok && b.repair) fixTap = performance.now();
+      if (r.ok) note(b.repair ? 'Riparazione avviata: costa cobalto' : 'Riparazione fermata', { key: 'fix' });
+    }
   } else if (a === 'sell' && b) {
     if (G.sellArm === b.id) {
       const r = sim.cmd(ME, { c: 'sell', bid: b.id });

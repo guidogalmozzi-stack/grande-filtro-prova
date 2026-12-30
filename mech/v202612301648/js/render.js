@@ -920,7 +920,8 @@ export class Renderer {
       ex = T.explored,
       cur = this.fogCur,
       out = this.fogData,
-      k = Math.min(1, dt * 5);
+      k = Math.min(1, dt * 5),
+      kUp = Math.min(1, dt * 14); // ciò che entra nella vista si illumina quasi subito
     if (!this.fogEnabled) {
       out.fill(255);
       this.fogTex.needsUpdate = true;
@@ -928,8 +929,17 @@ export class Renderer {
     }
     for (let i = 0; i < N * N; i++) {
       const target = vis[i] ? 255 : ex[i] ? 128 : 0;
-      cur[i] = force ? target : cur[i] + (target - cur[i]) * k;
+      cur[i] = force ? target : cur[i] + (target - cur[i]) * (target > cur[i] ? kUp : k);
       out[i] = cur[i];
+    }
+    // chi vola si vede sopra le montagne e oltre: il punto in cui è non può restare nero, altrimenti i robot
+    // sembrano sparare a qualcosa che non c'è
+    for (const u of this.sim.units) {
+      if (!u.fly || u.team === this.player || !this.sees(u)) continue;
+      const cx = Math.floor(u.x),
+        cy = Math.floor(u.y);
+      for (let y = Math.max(0, cy - 1); y <= Math.min(N - 1, cy + 1); y++)
+        for (let x = Math.max(0, cx - 1); x <= Math.min(N - 1, cx + 1); x++) out[y * N + x] = Math.max(out[y * N + x], 230);
     }
     this.fogTex.needsUpdate = true;
   }
@@ -1237,6 +1247,59 @@ export class Renderer {
         return;
       }
   }
+  // scarica elettrica: una spezzata di piccoli raggi azzurri, ogni volta diversa
+  bolt(ax, ay, az, bx, by, bz, k) {
+    const P = [0, 0.33, 0.67, 1].map((q, i) => {
+      const j = i % 3 ? 0.35 : 0;
+      return [ax + (bx - ax) * q + (Math.random() - 0.5) * j, ay + (by - ay) * q + (Math.random() - 0.3) * j, az + (bz - az) * q + (Math.random() - 0.5) * j];
+    });
+    for (let i = 0; i < 3; i++) this.beam(...P[i], ...P[i + 1], C_ARC, 0.1 + 0.16 * k, 0.16, false);
+  }
+  // Laser: un raggio fisso, acceso finché c'è qualcuno a tiro. Segue robot e bersaglio a ogni fotogramma e, caduto un
+  // nemico, è già sul prossimo. È solo disegno: i danni li decide la simulazione. Restituisce quante istanze ha scritto.
+  _rays(n) {
+    const sim = this.sim,
+      A = this.bA.array,
+      B = this.bB.array,
+      C = this.bCol.array,
+      col = hex3(GFX.WEAPON_COLORS.laser);
+    this.rays = 0;
+    this.rayVol = 0; // per il ronzio: il raggio più vicino al centro della visuale
+    for (const u of sim.units) {
+      if (u.wp !== 'laser' || u.dead || n >= this.BC) continue;
+      const rs = this.units.get(u.id),
+        W = design(u.ch, u.wp, u.mods).W;
+      if (!rs || W.chain) continue;
+      const t = u.target ? sim.byId.get(u.target) : null,
+        on = t && !t.dead && sim.time - u.lastShot < 0.7 && sim._distTo(u.x, u.y, t) <= W.range + sim._rangeBonus(u, t) && sim._sees(u.team, t) && sim.canShoot(u, t);
+      if (on) {
+        const q = t.isB ? null : this.units.get(t.id);
+        rs.rx = q ? q.x : t.x;
+        rs.rz = q ? q.z : t.y;
+        rs.ry = this.unitY(t) + (t.isB ? 0.9 : 0.75);
+        rs.rt = sim.time;
+      } else if (rs.rt === undefined || sim.time - rs.rt > 0.12 || sim.time < rs.rt) continue; // il nemico è appena caduto: un attimo e passa al prossimo
+      if (!this.sees(u) && u.team !== this.player && !this.seen(rs.rx, rs.rz)) continue;
+      const d = GFX.MECH_DIM[u.ch],
+        a = Math.atan2(rs.rz - rs.z, rs.rx - rs.x),
+        ca = Math.cos(a),
+        sa = Math.sin(a);
+      A[n * 3] = rs.x + ca * d.muzzle - sa * d.wz;
+      A[n * 3 + 1] = this.unitY(u) + d.hipY + 0.1 * d.s + d.wy;
+      A[n * 3 + 2] = rs.z + sa * d.muzzle + ca * d.wz;
+      B[n * 3] = rs.rx;
+      B[n * 3 + 1] = rs.ry;
+      B[n * 3 + 2] = rs.rz;
+      C[n * 4] = col[0];
+      C[n * 4 + 1] = col[1];
+      C[n * 4 + 2] = col[2];
+      C[n * 4 + 3] = -(0.2 + 0.025 * Math.sin(this.time * 40 + u.id));
+      n++;
+      this.rays++;
+      this.rayVol = Math.max(this.rayVol, 1 - Math.hypot(rs.x - this.cam.x, rs.z - this.cam.z) / (this.cam.dist * 1.1));
+    }
+    return n;
+  }
   marker(x, y, type) {
     this.markers.push({ x, y, type, t: 0 });
     if (this.markers.length > 12) this.markers.shift();
@@ -1295,18 +1358,21 @@ export class Renderer {
               hz = e.ty + (e.y - e.ty) * 0.25;
             this.flash(hx, th, hz, 1.5, col, 0.12);
             this.sparks(hx, th, hz, 7, C_SPARK, 4);
+          } else if (e.wp === 'laser' && src && !src.isB && design(src.ch, src.wp, src.mods).W.chain) {
+            // evoluzione elettrica: una scarica, non un raggio
+            this.bolt(mz.x, mz.y, mz.z, e.tx, th, e.ty, 1);
           } else if (e.wp === 'laser') {
-            this.beam(mz.x, mz.y, mz.z, e.tx, th, e.ty, col, 0.24, 0.24, false);
-            this.flash(mz.x, mz.y, mz.z, 1.1, col, 0.16);
-            this.flash(e.tx, th, e.ty, 1.3, col, 0.2);
-            this.sparks(e.tx, th, e.ty, 3, col, 2.5);
+            // il raggio si disegna a ogni fotogramma in _rays; qui solo le scintille sul bersaglio
+            const rs = src && this.units.get(src.id);
+            if (rs) rs.recoil = 0;
+            this.sparks(e.tx, th, e.ty, 2, col, 2.5);
           } else {
             const big = e.wp !== 'mitra' && e.wp !== 'supermitra';
             this.beam(mz.x, mz.y, mz.z, e.tx + jx, th, e.ty + jz, col, big ? 0.28 : 0.2, 0.14, true);
             this.flash(mz.x, mz.y, mz.z, big ? 1.3 : 0.95, C_MUZZLE, 0.09);
             if (Math.random() < 0.6) this.sparks(e.tx + jx, th, e.ty + jz, 1, C_SPARK, 2);
           }
-          if (this.onSound) this.onSound(e.wp, e.x, e.y);
+          if (this.onSound && !(e.wp === 'laser' && src && !src.isB && !design(src.ch, src.wp, src.mods).W.chain)) this.onSound(e.wp, e.x, e.y);
           break;
         }
         case 'launch': {
@@ -1339,12 +1405,8 @@ export class Renderer {
           // fascio elettrico che rimbalza: una spezzata di piccoli raggi azzurri
           if (!this.seen(e.x, e.y) && !this.seen(e.tx, e.ty)) break;
           const ya = (e.fly ? FLY : this.groundY(e.x, e.y)) + 0.7,
-            yb = (e.tfly ? FLY : this.groundY(e.tx, e.ty)) + 0.7,
-            P = [0, 0.33, 0.67, 1].map((k, i) => {
-              const j = i % 3 ? 0.35 : 0;
-              return [e.x + (e.tx - e.x) * k + (Math.random() - 0.5) * j, ya + (yb - ya) * k + (Math.random() - 0.3) * j, e.y + (e.ty - e.y) * k + (Math.random() - 0.5) * j];
-            });
-          for (let i = 0; i < 3; i++) this.beam(...P[i], ...P[i + 1], C_ARC, 0.1 + 0.16 * e.k, 0.16, false);
+            yb = (e.tfly ? FLY : this.groundY(e.tx, e.ty)) + 0.7;
+          this.bolt(e.x, ya, e.y, e.tx, yb, e.ty, e.k);
           this.flash(e.tx, yb, e.ty, 0.7 + e.k, C_ARC, 0.14);
           break;
         }
@@ -1606,7 +1668,7 @@ export class Renderer {
     // fuori vista gli edifici nemici restano come li si è visti l'ultima volta, anche se nel frattempo sono caduti
     const shown = [];
     for (const b of sim.buildings) {
-      if (b.team === me || !this.fogEnabled || this.seen(b.x, b.y)) shown.push(b);
+      if (b.team === me || !this.fogEnabled || sim._sees(me, b)) shown.push(b);
       else if (known.has(b.id)) shown.push(remembered(known.get(b.id)));
     }
     if (this.fogEnabled) for (const g of sim.teams[me].ghosts.values()) shown.push(remembered(g));
@@ -1629,7 +1691,7 @@ export class Renderer {
         sn = Math.sin(ry);
       mBase(_m1, b.x, yOff, b.y, ry);
       P.body.add(_m1, col);
-      const live = b.team === me || this.seen(b.x, b.y);
+      const live = b.team === me || !this.fogEnabled || sim._sees(me, b);
       if (live && adt > 0) {
         fxs.spin += adt;
         let dd = b.aim - fxs.aim;
@@ -2096,6 +2158,7 @@ export class Renderer {
       C[n * 4 + 3] = w;
       n++;
     }
+    n = this._rays(n);
     this.bA.needsUpdate = this.bB.needsUpdate = this.bCol.needsUpdate = true;
     this.beams.geometry.instanceCount = n;
     this.beams.visible = n > 0;
