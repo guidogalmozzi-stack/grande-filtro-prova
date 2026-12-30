@@ -56,7 +56,13 @@ export function saveMatch(sim, extra) {
 // Partite salvate prima dei due alberi (versioni 3 e 4): si continuano. I mech in campo restano; base e arma
 // diventano quelle verso cui la squadra stava già andando.
 export function modern(d) {
-  if (!d || (d.v !== 3 && d.v !== 4) || !d.sim) return d;
+  if (!d || !(d.v >= 3 && d.v < SAVE_VERSION) || !d.sim) return d;
+  // dalla versione 6 le mappe sono state ridisegnate: restano buone solo le partite sulle prime tre
+  if (!['altopiano', 'canyon', 'cuore'].includes(d.sim.map)) return d;
+  if (d.v === 5) {
+    d.v = d.sim.v = SAVE_VERSION;
+    return d;
+  }
   const S = d.sim,
     older = d.v === 3;
   for (const u of S.units) u.mods = [];
@@ -133,7 +139,7 @@ export function saveProgress(p) {
 }
 export function loadPrefs() {
   const p = read(KEY_PREFS) || {};
-  return { music: p.music !== false, sfx: p.sfx !== false, guideDone: !!p.guideDone };
+  return { music: p.music !== false, sfx: p.sfx !== false, guideDone: !!p.guideDone, free: p.free };
 }
 export function savePrefs(p) {
   write(KEY_PREFS, p);

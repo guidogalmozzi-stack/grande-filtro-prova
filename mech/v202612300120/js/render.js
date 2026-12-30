@@ -4,6 +4,7 @@ import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, gunOf, isTurr
 import * as GFX from './gfx.js';
 import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
 
+const REACH_N = 180; // spicchi della zona di tiro
 const TILT = (52 * Math.PI) / 180; // inclinazione della visuale
 const FWD = new THREE.Vector3(1, 0, -1).normalize(); // "in alto" sullo schermo
 const RIGHT = new THREE.Vector3(1, 0, 1).normalize(); // "a destra" sullo schermo
@@ -370,7 +371,6 @@ export class Renderer {
     sea.matrixAutoUpdate = false;
     sea.updateMatrix();
     sc.add(sea);
-    this.rocks = null;
     this.land = []; // pezzi del terreno che cambiano con la mappa
     this.crystalBase = null;
   }
@@ -478,6 +478,25 @@ export class Renderer {
     this.decals.frustumCulled = false;
     this.decals.renderOrder = 1;
     sc.add(this.decals);
+    // zona di tiro (una sola per volta)
+    const rg = (this.reachGeo = new THREE.BufferGeometry());
+    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(REACH_N * 9 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    rg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(REACH_N * 9 * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    this.reachR = new Float32Array(REACH_N);
+    this.reachMesh = new THREE.Mesh(
+      rg,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `attribute vec4 color; varying vec4 vC; void main(){ vC = color; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `varying vec4 vC; void main(){ gl_FragColor = vC; }`,
+      }),
+    );
+    this.reachMesh.frustumCulled = false;
+    this.reachMesh.visible = false;
+    this.reachMesh.renderOrder = 1;
+    sc.add(this.reachMesh);
     this.dN = 0;
 
     // ---- particelle (sbuffi di fumo e polvere, bagliori, scintille)
@@ -800,18 +819,20 @@ export class Renderer {
     box.setIndex(Array.from(box.index.array).filter((_, i) => i < 12 || i >= 18)); // senza il coperchio
     this.sea.position.set(N / 2, -5, N / 2);
     this.sea.updateMatrix();
+    // il terreno si disegna a riquadri: di una mappa grande si lavora solo la parte inquadrata
     const add = (geo, mat, shadow) => {
       if (!geo) return null;
+      for (const part of tiles(geo, 30)) addPart(part, mat, shadow);
+    };
+    const addPart = (geo, mat, shadow) => {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = shadow;
       m.receiveShadow = true;
       m.matrixAutoUpdate = false;
-      m.frustumCulled = false;
       this.scene.add(m);
       this.land.push(m);
-      return m;
     };
-    this.rocks = add(T.rockGeometry(), this.matRock, true);
+    add(T.rockGeometry(), this.matRock, true);
     add(T.propsGeometry(L.tree || 0x4f8f3a), this.matPlain, true);
     add(T.waterGeometry(), this.matWater, false);
     this.matWater.color.set(L.water || 0x2f8fd0);
@@ -1429,6 +1450,7 @@ export class Renderer {
       this.crystalT = 0.5;
       this._crystals();
     }
+    this.reachMesh.visible = false;
     this.dN = 0;
     this.hN = 0;
     const t = this.time;
@@ -1529,7 +1551,7 @@ export class Renderer {
         // un solo robot selezionato: il cerchio mostra fin dove spara (le armi da contatto non ce l'hanno)
         if (this.selection.size === 1 && this.selection.has(u.id) && WEAPONS[u.wp].range > 2) {
           const reach = design(u.ch, u.wp, u.mods).W.range + (!u.fly && sim.high(u.x, u.y) ? HIGH_RANGE : 0);
-          this._decal(x, z, reach * 2 + 0.5, t * 0.05, C_SEL, 0.85, 4);
+          this._reach(x, z, reach, u.fly, C_SEL, 0.85);
         }
         if (u.hp < u.maxHp || this.selection.has(u.id))
           this._bar(x, d.h + 0.35 + y0 - gy, z, u.hp / u.maxHp, 30 * d.s, 0);
@@ -1688,7 +1710,7 @@ export class Renderer {
       if (this.selection.has(b.id)) {
         this._decal(b.x, b.y, b.size * 1.12, 0, C_SEL, 0.9, 5);
         const gun = gunOf(b);
-        if (gun) this._decal(b.x, b.y, (gun.range + (sim.high(b.x, b.y) ? HIGH_RANGE : 0)) * 2 + 0.5, t * 0.05, C_SEL, 0.85, 4);
+        if (gun) this._reach(b.x, b.y, gun.range + (sim.high(b.x, b.y) ? HIGH_RANGE : 0), false, C_SEL, 0.85);
         if (b.type === 'fabbrica') {
           this._decal(b.rx, b.ry, 1.5 + Math.sin(t * 4) * 0.15, t, C_MOVE, 0.95, 2);
         }
@@ -1820,7 +1842,7 @@ export class Renderer {
         col = g.ok ? C_OK : C_BAD;
       this._decal(g.x + s / 2, g.y + s / 2, s * 1.05, 0, col, 0.95, 5);
       const gun = BUILDINGS[g.type].gun;
-      if (gun) this._decal(g.x + s / 2, g.y + s / 2, (gun.range + (sim.high(g.x + s / 2, g.y + s / 2) ? HIGH_RANGE : 0)) * 2 + 0.5, 0, col, 0.95, 4);
+      if (gun) this._reach(g.x + s / 2, g.y + s / 2, gun.range + (sim.high(g.x + s / 2, g.y + s / 2) ? HIGH_RANGE : 0), false, col, 0.95);
       // l'edificio in trasparenza luminosa: lo stesso modello, colorato di verde o rosso
       const P = this.pB[g.type];
       mBase(_m1, g.x + s / 2, this.groundY(g.x + s / 2, g.y + s / 2), g.y + s / 2, 0);
@@ -1886,6 +1908,54 @@ export class Renderer {
     r.setViewport(0, 0, this.w, this.h);
   }
 
+  // Zona di tiro: un cerchio che si accorcia dove una montagna ferma i colpi
+  _reach(x, y, r, fly, col, a) {
+    const g = this.reachGeo,
+      p = g.attributes.position.array,
+      c = g.attributes.color.array,
+      gy = Math.max(this.groundY(x, y), 0.02) + 0.06,
+      seen = this.fogEnabled ? this.sim.teams[this.player].explored : null;
+    let k = 0;
+    const put = (px, pz, al) => {
+      p[k * 3] = px;
+      p[k * 3 + 1] = gy;
+      p[k * 3 + 2] = pz;
+      c[k * 4] = col[0];
+      c[k * 4 + 1] = col[1];
+      c[k * 4 + 2] = col[2];
+      c[k * 4 + 3] = al;
+      k++;
+    };
+    const R = this.reachR;
+    for (let i = 0; i < REACH_N; i++) {
+      const q = (i / REACH_N) * Math.PI * 2;
+      R[i] = fly ? r : r * this.sim.shotReach(x, y, x + Math.cos(q) * r, y + Math.sin(q) * r, seen);
+    }
+    for (let i = 0; i < REACH_N; i++) {
+      const j = (i + 1) % REACH_N,
+        q = (i / REACH_N) * Math.PI * 2,
+        w = ((i + 1) / REACH_N) * Math.PI * 2,
+        cq = Math.cos(q),
+        sq = Math.sin(q),
+        cw = Math.cos(w),
+        sw = Math.sin(w),
+        A = R[i],
+        B = R[j];
+      put(x, y, 0.07 * a);
+      put(x + cw * B, y + sw * B, 0.07 * a);
+      put(x + cq * A, y + sq * A, 0.07 * a);
+      const full = A > r - 0.01 && B > r - 0.01;
+      if (full && i % 4 === 3) continue; // tratteggio; dove il colpo è fermato la linea è continua
+      const e = 0.06 + r * 0.006,
+        px = x + cq * A, pz = y + sq * A, qx = x + cw * B, qz = y + sw * B,
+        L = Math.hypot(qx - px, qz - pz) || 1,
+        nx = (-(qz - pz) / L) * e, nz = ((qx - px) / L) * e;
+      for (const [vx, vz] of [[px - nx, pz - nz], [px + nx, pz + nz], [qx + nx, qz + nz], [px - nx, pz - nz], [qx + nx, qz + nz], [qx - nx, qz - nz]]) put(vx, vz, a);
+    }
+    g.setDrawRange(0, k);
+    g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true;
+    this.reachMesh.visible = true;
+  }
   _decal(x, z, size, rot, col, a, cell) {
     if (this.dN >= this.DC) return;
     const i = this.dN++,
@@ -2102,3 +2172,30 @@ function remembered(k) {
 function mkey(b) {
   return isTurret(b.type) && b.lvl > 1 ? b.type + b.lvl : b.type;
 }
+
+// divide una geometria in riquadri di lato size: i vertici restano in comune, ogni riquadro ha i suoi triangoli
+function tiles(geo, size) {
+  const pos = geo.attributes.position,
+    idx = geo.index ? geo.index.array : null,
+    n = idx ? idx.length : pos.count,
+    parts = new Map();
+  for (let i = 0; i < n; i += 3) {
+    const a = idx ? idx[i] : i,
+      b = idx ? idx[i + 1] : i + 1,
+      c = idx ? idx[i + 2] : i + 2,
+      key = Math.floor(pos.getX(a) / size) + ',' + Math.floor(pos.getZ(a) / size);
+    let q = parts.get(key);
+    if (!q) parts.set(key, (q = { ids: [], box: new THREE.Box3() }));
+    q.ids.push(a, b, c);
+    for (const v of [a, b, c]) q.box.expandByPoint(_tv.fromBufferAttribute(pos, v));
+  }
+  return [...parts.values()].map((q) => {
+    const g = new THREE.BufferGeometry();
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.setIndex(pos.count > 65535 ? new THREE.Uint32BufferAttribute(q.ids, 1) : new THREE.Uint16BufferAttribute(q.ids, 1));
+    g.boundingBox = q.box;
+    g.boundingSphere = q.box.getBoundingSphere(new THREE.Sphere());
+    return g;
+  });
+}
+const _tv = new THREE.Vector3();

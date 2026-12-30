@@ -149,6 +149,9 @@ export class AI {
     const c = s.teams.filter((T) => !T.out && s.foes(T.id, this.team));
     if (!c.length) return;
     this.foeT = c[c.length > 1 ? Math.floor(this.rng() * c.length) : 0].id;
+    // chi ha un alleato colpisce lo stesso avversario: due contro uno rende di più
+    const pal = s.ais.find((a, t) => a && a !== this && a.foeT !== undefined && !s.foes(t, this.team) && !s.teams[t].out && !s.teams[a.foeT].out);
+    if (pal && this.skill > 0.3) this.foeT = pal.foeT;
     const b = s.map.bases[this.foeT];
     this.foeAt = s.time;
     this.enemyGuess = s.map.doors ? null : { x: b.gx + 2, y: b.gy + 2 };
@@ -422,6 +425,14 @@ export class AI {
     this.upgradeTurrets(tors);
   }
 
+  // miniera sotto tiro: per un po' i raccoglitori non ci tornano, tranne che in quella di casa
+  lostHarvester(u) {
+    const f = this.sim.fields[u.field];
+    if (f && this.skill >= 0.3 && Math.hypot(f.x - this.home.x, f.y - this.home.y) > 14) (this.bad ||= {})[f.id] = this.sim.time + 150;
+  }
+  unsafe(f) {
+    return !!this.bad && this.bad[f.id] > this.sim.time;
+  }
   // mech sotto una certa quota di vita
   worn(q) {
     return this.sim.units.filter((u) => u.team === this.team && u.kind === 'mech' && u.hp < u.maxHp * q);
@@ -450,7 +461,7 @@ export class AI {
       // lo stesso, purché resti un posto lontano dai suoi edifici (un campo grande si può contendere)
       const cand = [];
       for (const f of fields) {
-        if (f.total < 400) continue;
+        if (f.total < 400 || this.unsafe(f)) continue;
         if (refsAll.some((r) => Math.hypot(f.x - r.x, f.y - r.y) < 11)) continue;
         cand.push({ f, d: Math.hypot(f.x - this.home.x, f.y - this.home.y) + this.rng() * 3 });
       }
@@ -500,8 +511,8 @@ export class AI {
   tree() {
     if (this.path) return this.path;
     const T = tribeOf(this.tribe);
-    if (T.tree) return (this.path = T.tree);
     const one = (a) => a[Math.floor(this.rng() * a.length)];
+    if (T.tree) return (this.path = T.tree);
     if (T.adapt) {
       // la tribù che impara risponde alla base che ha visto di più, in questa partita o nelle precedenti
       const m = this.mem,
@@ -520,6 +531,22 @@ export class AI {
     const base = one(MAINS.v),
       gun = one(MAINS.a);
     return (this.path = [gun, base, one(tipsOf(gun)), one(tipsOf(base))]);
+  }
+  // Terzo passo: costa molto e nelle partite corte non ripaga. Lo fa solo chi ha già un esercito e cobalto che avanza;
+  // la tribù sceglie la sua evoluzione (ends), le altre una a caso.
+  lastStep(tech) {
+    const s = this.sim,
+      T = s.teams[this.team];
+    if (this.P.research < 4 || this.skill < 0.4 || s.mechCount(this.team) < Math.min(10, this.armyCap() - 2)) return '';
+    const tips = this.tree().filter((k) => RESEARCH[k].step === 2 && tech[k]);
+    this.ends = this.ends || {};
+    for (const k of tips) {
+      const own = tribeOf(this.tribe).ends || [],
+        o = tipsOf(k);
+      const e = (this.ends[k] = this.ends[k] || o.find((q) => own.includes(q)) || o[Math.floor(this.rng() * o.length)]);
+      if (!researchBlock(tech, e) && T.money >= RESEARCH[e].cost + 150) return e;
+    }
+    return '';
   }
   // risposta della tribù che impara alla base nemica che vede di più adesso
   answer(top) {
@@ -559,7 +586,7 @@ export class AI {
   }
   nextResearch() {
     const tech = this.sim.techAll(this.team);
-    if (Object.keys(tech).length >= this.P.research) return '';
+    if (Object.keys(tech).length >= this.P.research) return this.lastStep(tech);
     return this.tree().find((k) => !tech[k] && !researchBlock(tech, k)) || '';
   }
   // compra la prossima ricerca; restituisce true se sta mettendo da parte il cobalto
@@ -735,6 +762,14 @@ export class AI {
   }
 
   // assedio: una torretta nemica a portata si abbatte tutti insieme, prima di ogni altro edificio
+  // ondata finita male: se non ha abbattuto quasi niente la prossima dovrà valere di più
+  lostWave() {
+    if (!this.P.smart || !this.waveV) return;
+    this.needV = this.sim.teams[this.team].stats.bKills - this.waveK >= 2 ? 0 : this.waveV * 1.5;
+    // solo i più intelligenti, dopo un attacco fallito, la volta dopo provano da un'altra parte
+    if (this.needV && this.skill >= 0.8 && !this.P.mass && this.target) this.bad = { x: this.target.x, y: this.target.y, t: this.sim.time };
+    this.waveV = 0;
+  }
   siege(army, cx, cy) {
     const s = this.sim;
     let tur = null,
@@ -769,7 +804,9 @@ export class AI {
     if (this.state === 'attack' || this.state === 'retreat') {
       // i rinforzi non partono alla spicciolata: aspettano al punto di raccolta finché sono almeno 3
       reserve = all.filter((u) => !this.waveIds.has(u.id));
-      if (reserve.length >= 3 || this.allIn) {
+      // chi ha un po' di esperienza non li manda a rincorrere un'ondata già in battaglia: saranno la prossima
+      const late = P.smart && !P.mass && (this.engaged || now - this.stateT > 25);
+      if ((reserve.length >= 3 && !late) || reserve.length >= Math.max(6, this.waveIds.size) || this.allIn) {
         for (const u of reserve) this.waveIds.add(u.id);
         reserve = [];
       }
@@ -777,6 +814,7 @@ export class AI {
     }
     if (!army.length) {
       if (this.state !== 'gather') {
+        if (this.state === 'attack') this.lostWave();
         this.state = 'gather';
         this.wave = Math.min(P.waveMax, this.wave + P.waveInc);
         this.nextAttackT = now + P.pause;
@@ -797,7 +835,9 @@ export class AI {
     let foe = 0,
       threat = null,
       threatD = 1e9;
-    const myB = s.buildings.filter((b) => b.team === team);
+    // con abbastanza mech si corre in aiuto anche dell'alleato
+    const help = P.smart > 0 && army.length >= 5 && this.state !== 'attack' && this.state !== 'retreat',
+      myB = s.buildings.filter((b) => b.team === team || (help && !s.foes(b.team, team)));
     for (const e of s.units) {
       if (!s.foes(e.team, team) || !s.visible(team, e.x, e.y) || e.kind !== 'mech') continue;
       if (Math.hypot(e.x - cx, e.y - cy) < 13) foe += this.strengthOf(e);
@@ -856,7 +896,7 @@ export class AI {
         );
         if (income || !this.incT) this.incT = now;
         const broke = s.teams[team].money < 100 && !income;
-        this.allIn = !this.hold && !this.tiny && (P.fort ? now - this.incT > 100 && s.teams[team].money < s.designNow(team).cost : broke || now - this.nextAttackT > 120);
+        this.allIn = !this.hold && !this.tiny && (P.fort ? now - this.incT > 100 && s.teams[team].money < s.designNow(team).cost : (broke && (!P.smart || now - this.incT > 60)) || now - this.nextAttackT > (this.needV ? 240 : 120));
         // chi è abile confronta le proprie forze con quelle che ha visto del nemico
         let strongEnough = true;
         if (P.smart && !this.allIn && !P.mass && !P.fort) {
@@ -867,13 +907,15 @@ export class AI {
           if (t) est += t.def;
           for (const u of army) mine += this.strengthOf(u);
           strongEnough = mine >= est * P.smart || this.allInOnce;
+          // un attacco respinto non si ripete uguale: il prossimo dev'essere più forte, fin dove si può arrivare
+          if (this.needV && mine < Math.min(this.needV, this.armyCap() * 0.85 * s.designNow(team).cost)) strongEnough = false;
         }
         const full = s.capUsed(team) >= this.armyCap() - 1;
         const need = this.tiny ? P.tinyWave : this.wave;
         // l'esercito finito parte quando è tutto radunato; dopo un minuto, anche se qualcuno è rimasto indietro
         const whole = this.ready() && s.mechCount(team) >= this.armyCap() - 1;
         if (!whole || !this.wholeT) this.wholeT = whole ? now : 0;
-        const enough = P.fort && !this.allIn ? whole && (ready >= army.length - 2 || now - this.wholeT > 60) : ready >= need || full || (this.allIn && ready >= Math.min(2, army.length));
+        const enough = P.fort && !this.allIn ? whole && (ready >= army.length - 2 || now - this.wholeT > 60) : ready >= need || full || (this.allIn && ready >= Math.min(P.smart && now - this.incT < 60 ? 5 : 2, army.length) && (!P.smart || ready >= 3 || now - this.incT > 60));
         if (!this.hold && now >= this.nextAttackT && strongEnough && enough) {
           this.state = 'attack';
           this.stateT = now;
@@ -888,6 +930,9 @@ export class AI {
           );
           if (this.tiny) wave = wave.slice(0, P.tinyWave); // la guida: solo attacchi minuscoli
           this.waveIds = new Set(wave.map((u) => u.id));
+          this.waveN = wave.length;
+          this.waveV = wave.reduce((n, u) => n + this.strengthOf(u), 0);
+          this.waveK = s.teams[team].stats.bKills;
           this.planRaid(wave);
         } else {
           const stray = army
@@ -906,7 +951,7 @@ export class AI {
           this.state = 'gather';
           order('amove', this.rally.x, this.rally.y, true);
           // contrattacco: se la difesa ha distrutto diversi nemici, si parte subito
-          if (P.smart && !P.fort && !this.hold && s.teams[team].stats.kills - this.defKills >= 3 && army.length >= 4) {
+          if (P.smart && !P.fort && !this.hold && s.teams[team].stats.kills - this.defKills >= 3 && army.length >= Math.max(6, this.wave * 0.7)) {
             this.nextAttackT = Math.min(this.nextAttackT, now);
             this.wave = Math.min(this.wave, army.length);
             this.allInOnce = true;
@@ -925,7 +970,10 @@ export class AI {
           toDefend();
           break;
         }
-        if (P.retreat > 0 && !P.mass && !this.allIn && this.engaged && foe > 0 && own < foe * P.retreat) {
+        // in due o tre contro le difese non si combina niente: si torna indietro e si rifà l'ondata
+        const few = P.smart && this.waveN >= 5 && army.length < Math.max(3, this.waveN * 0.35);
+        if (P.retreat > 0 && !P.mass && !this.allIn && this.engaged && ((foe > 0 && own < foe * P.retreat) || few)) {
+          this.lostWave();
           this.state = 'retreat';
           this.stateT = now;
           this.raidIds.clear();
@@ -934,22 +982,24 @@ export class AI {
           s.cmd(team, { c: 'move', ids, x: this.rally.x, y: this.rally.y });
           break;
         }
+        // "arrivati" vuol dire che c'è una buona parte dell'ondata: chi è rimasto indietro non deve tenere fermi gli altri
+        const at = (p, d) => army.filter((u) => Math.hypot(u.x - p.x, u.y - p.y) < d).length >= Math.max(1, army.length * 0.4);
         // bersaglio: si sceglie a inizio ondata e si tiene finché non è distrutto
         let tgt = known.find((k) => k.id === this.tgtId) || this.pickTarget(cx, cy);
         this.tgtId = tgt ? tgt.id : 0;
         if (!tgt) {
           tgt = this.enemyGuess;
           if (!tgt) {
-            if (this.wander && Math.hypot(cx - this.wander.x, cy - this.wander.y) < 7) this.wander = null;
+            if (this.wander && at(this.wander, 7)) this.wander = null;
             if (!this.wander) this.wander = this.unexplored(true) || { x: N / 2, y: N / 2 };
             tgt = this.wander;
-          } else if (s.visible(team, tgt.x, tgt.y) && Math.hypot(cx - tgt.x, cy - tgt.y) < 7) {
+          } else if (s.visible(team, tgt.x, tgt.y) && at(tgt, 7)) {
             const f = this.unexplored() || s.fields[this.fieldI++ % s.fields.length];
             this.wander = { x: f.x, y: f.y };
           }
           if (this.wander) {
             tgt = this.wander;
-            if (Math.hypot(cx - tgt.x, cy - tgt.y) < 6) this.wander = null;
+            if (at(tgt, 6)) this.wander = null;
           }
         }
         if (P.stage && !this.staged && !this.engaged) {
@@ -1003,6 +1053,7 @@ export class AI {
       let v = P.smart ? VAL[k.type] - def / 900 - (far / N) * 0.7 : -far;
       if (P.mass && k.type === 'centro') v += 9;
       if (P.airRaid && k.type === 'raffineria') v += 0.5;
+      if (this.bad && this.sim.time - this.bad.t < 300 && Math.hypot(k.x - this.bad.x, k.y - this.bad.y) < 13) v -= 0.8;
       if (v > bs) {
         bs = v;
         best = { ...k, def };
@@ -1037,7 +1088,7 @@ export class AI {
   planRaid(wave) {
     this.raidIds.clear();
     this.raidGoal = null;
-    if (!this.P.prongs || wave.length < (this.P.raiders ? 3 : 8)) return;
+    if (!this.P.prongs || wave.length < (this.P.raiders ? 6 : 8)) return; // mai uno da solo
     let far = null,
       fd = this.P.raiders ? 4 : 14;
     for (const k of this.foeKnown()) {
@@ -1053,7 +1104,7 @@ export class AI {
     const fast = wave
       .slice()
       .sort((a, b) => b.speed - a.speed || a.id - b.id)
-      .slice(0, Math.max(this.P.raiders ? 1 : 3, Math.round(wave.length * this.P.raiders)));
+      .slice(0, Math.max(3, Math.round(wave.length * this.P.raiders)));
     for (const u of fast) this.raidIds.add(u.id);
     this.raidGoal = { id: far.id, x: far.x, y: far.y };
   }

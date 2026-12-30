@@ -40,8 +40,8 @@ export function pick(x, y, mouse) {
     bd = 1e9,
     bestD = 0;
   for (const u of sim.units) {
-    const foe = u.team !== ME;
-    if (foe && !R.seen(u.x, u.y)) continue;
+    const foe = sim.foes(u.team, ME);
+    if (u.team !== ME && !R.seen(u.x, u.y)) continue;
     R.worldToScreen(u.x, u.y, 0.6 + R.unitY(u) - R.groundY(u.x, u.y), _sp);
     const d = Math.hypot(_sp.x - x, _sp.y - y);
     const lim = foe && armed ? reach * 1.3 : reach;
@@ -55,7 +55,7 @@ export function pick(x, y, mouse) {
   const g = R.screenToGround(x, y),
     cx = Math.floor(g.x),
     cy = Math.floor(g.y);
-  if (best && bestD > 17 && !(best.team !== ME && armed)) {
+  if (best && bestD > 17 && !(sim.foes(best.team, ME) && armed)) {
     // il dito è proprio sopra un edificio e l'unità è solo lì accanto: vale l'edificio
     for (const b of sim.buildings) {
       if (b.team !== ME && R.fogEnabled && !T.known.has(b.id)) continue;
@@ -70,8 +70,8 @@ export function pick(x, y, mouse) {
   let hitB = null,
     hd = 1e9;
   for (const b of sim.buildings) {
-    const foe = b.team !== ME;
-    if (foe && R.fogEnabled && !T.known.has(b.id)) continue;
+    const foe = sim.foes(b.team, ME);
+    if (b.team !== ME && R.fogEnabled && !T.known.has(b.id)) continue;
     const pad = foe && armed ? 0.8 : 0.2;
     const inside =
       g.x >= b.gx - pad && g.x <= b.gx + b.size + pad && g.y >= b.gy - pad && g.y <= b.gy + b.size + pad;
@@ -106,9 +106,10 @@ function setRally(b, g) {
   return r.ok;
 }
 function describe(foe) {
-  if (foe.isB) return BUILDINGS[foe.type].name + ' del nemico';
-  if (foe.kind === 'mech') return 'Mech nemico: ' + CHASSIS[foe.ch].name + ' · ' + WEAPONS[foe.wp].name;
-  return 'Raccoglitore nemico';
+  const ally = !G.sim.foes(foe.team, ME);
+  if (foe.isB) return BUILDINGS[foe.type].name + (ally ? ' del tuo alleato' : ' del nemico');
+  if (foe.kind === 'mech') return (ally ? 'Mech alleato: ' : 'Mech nemico: ') + CHASSIS[foe.ch].name + ' · ' + WEAPONS[foe.wp].name;
+  return ally ? 'Raccoglitore alleato' : 'Raccoglitore nemico';
 }
 export function selectAll() {
   G.flagMode = 0;
@@ -212,12 +213,13 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
     return;
   }
   // --- tocco su un nemico: i mech selezionati attaccano proprio quello
-  const foe =
-    hit.unit && hit.unit.team !== ME
-      ? hit.unit
-      : hit.building && hit.building.team !== ME
-        ? hit.building
-        : null;
+  const other = hit.unit && hit.unit.team !== ME ? hit.unit : hit.building && hit.building.team !== ME ? hit.building : null,
+    foe = other && sim.foes(other.team, ME) ? other : null;
+  // un alleato non si attacca: con dei mech selezionati il tocco vale come "andate lì"
+  if (other && !foe && !mechIds.length && !harvIds.length) {
+    note(describe(other), { key: 'sel' });
+    return;
+  }
   if (foe) {
     if (mechIds.length) {
       // dito sul terreno accanto a un mech nemico: lo attaccano, ma poi vanno comunque nel punto toccato
@@ -237,7 +239,7 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
     updateHud();
     return;
   }
-  const g = hit.ground;
+  const g = hit.ground || (other && R.screenToGround(x, y));
   if (!g) return;
   // --- cristalli con raccoglitori selezionati
   if (hit.crystal && harvIds.length) {

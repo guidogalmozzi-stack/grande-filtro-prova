@@ -2,7 +2,8 @@
 import { Sim, TICK, BUILDINGS } from './sim.js';
 import { RESEARCH } from './albero.js';
 import { AI } from './ai.js';
-import { LEVELS } from './levels.js';
+import { LEVELS, rivals } from './levels.js';
+import * as libera from './libera.js';
 import { tribeOf } from './tribes.js';
 import { setTeamColor } from './render.js';
 import { STEPS } from './guide.js';
@@ -144,24 +145,36 @@ function updatePopups(dt) {
 const playing = () => G.started && !G.over;
 // tribù avversarie di un livello: di solito una, più d'una nei livelli finali
 const foesOf = (L) => L.tribes || [L.tribe];
+const ALLY = 0x9fe0ff; // l'alleato è sempre azzurro chiaro, qualunque sia la sua tribù
+const colorOf = (r) => (r.ally ? ALLY : tribeOf(r.tribe).color);
+const titleOf = (L) => (L.free ? 'Partita libera' : 'Livello ' + (LEVELS.indexOf(L) + 1));
+// le prime frasi di un testo, quanto basta per una colonna stretta
+const shortText = (t) => {
+  let out = '';
+  for (const q of t.split(/(?<=\.) /)) if (out.length < 30) out += (out && ' ') + q;
+  return out;
+};
 // Presentazione dell'avversario, prima di cominciare: poche righe, la partita aspetta.
 function showBrief(L) {
-  const T = foesOf(L).map(tribeOf);
-  $('briefTop').textContent = 'Livello ' + (LEVELS.indexOf(L) + 1) + ' · ' + L.name;
+  const T = rivals(L).map((r) => ({ ...tribeOf(r.tribe), color: colorOf(r), ally: r.ally }));
+  $('briefTop').textContent = titleOf(L) + ' · ' + L.name;
   $('briefFoes').innerHTML = T.map(
     (t) =>
       '<div><h2 style="color:' +
       TEAM_HEX(t.color) +
       '">' +
       t.name +
+      (t.ally ? '<small>il tuo alleato</small>' : '') +
       '</h2><b>' +
       t.tag +
       '</b><p>' +
-      t.text +
+      // con tre tribù lo spazio è poco: basta l'inizio
+      (T.length > 2 ? shortText(t.text) : t.text) +
       '</p></div>',
   ).join('');
   $('briefMap').textContent = (L.rule ? L.rule + ' ' : '') + L.text;
   $('briefFoes').parentNode.classList.toggle('two', T.length > 1);
+  $('briefFoes').parentNode.classList.toggle('three', T.length > 2);
   show('brief', true);
   G.menuOpen = true;
   G.paused = true;
@@ -178,8 +191,10 @@ const myCentre = () => {
 };
 
 // Comincia un livello da capo, oppure riprende una partita salvata (saved = {sim, extra}).
+// Al posto del numero del livello può esserci una partita libera (libera.js); in quel caso G.level vale -1.
 function startMatch(level, saved) {
-  const L = LEVELS[level] || LEVELS[0];
+  const L = level && level.map ? level : LEVELS[level] || LEVELS[0];
+  G.L = L;
   G.level = LEVELS.indexOf(L);
   let sim;
   if (G.gid) registro.flush('uscita', { ricominciata: true });
@@ -195,8 +210,8 @@ function startMatch(level, saved) {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
-    foesOf(L).forEach((tribe, i) => {
-      sim.ais[i + 1] = new AI(sim, i + 1, L.skill, seed + 3 + i * 17, {
+    rivals(L).forEach(({ tribe, skill }, i) => {
+      sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         hold: guided,
         tiny: !!L.tutorial,
@@ -209,7 +224,7 @@ function startMatch(level, saved) {
     G.releaseAt = -1;
     G.speed = 1;
   }
-  foesOf(L).forEach((tribe, i) => setTeamColor(i + 1, tribeOf(tribe).color));
+  rivals(L).forEach((r, i) => setTeamColor(i + 1, colorOf(r)));
   G.gid = registro.begin(sim, G.level, G.gid, !!saved);
   recT = 0;
   R.fogEnabled = !params.has('nofog');
@@ -229,7 +244,7 @@ function startMatch(level, saved) {
   R.cam.x = cam ? cam.x : c.x + 5;
   R.cam.z = cam ? cam.z : c.y + 3;
   R.cam.dist = cam ? cam.dist : 27;
-  for (const id of ['start', 'levels', 'end', 'pause', 'brief']) show(id, false);
+  for (const id of ['start', 'levels', 'free', 'end', 'pause', 'brief']) show(id, false);
   show('hud', true);
   closeTree();
   cancelPlacing();
@@ -250,22 +265,22 @@ function startMatch(level, saved) {
 
 function endMatch() {
   if (!params.has('auto')) store.learnStyle(G.sim, ME);
-  registro.flush('fine', { esito: G.sim.winner === ME ? 'vittoria' : G.sim.winner < 0 ? 'pareggio' : 'sconfitta' });
+  registro.flush('fine', { esito: G.sim.winner >= 0 && !G.sim.foes(G.sim.winner, ME) ? 'vittoria' : G.sim.winner < 0 ? 'pareggio' : 'sconfitta' });
   G.gid = '';
   const sim = G.sim,
-    win = sim.winner === ME,
+    win = sim.winner >= 0 && !sim.foes(sim.winner, ME),
     S = sim.teams[ME].stats,
-    L = LEVELS[G.level];
+    L = G.L;
   const title = $('endTitle');
   title.textContent = sim.winner < 0 ? 'Pareggio' : win ? 'Vittoria' : 'Sconfitta';
   title.className = win ? 'win' : 'lose';
-  let why = win ? 'Quartier generale nemico distrutto' : 'Il tuo quartier generale è stato distrutto';
+  let why = win ? (sim.nt > 2 ? 'Quartieri generali nemici distrutti' : 'Quartier generale nemico distrutto') : 'Il tuo quartier generale è stato distrutto';
   if (sim.stalemate) why = 'Nessuno può più vincere';
-  $('endSub').textContent = 'Livello ' + (G.level + 1) + ' · ' + L.name + ' · ' + why;
+  $('endSub').textContent = titleOf(L) + ' · ' + L.name + ' · ' + why;
   // progressi: vincere sblocca il livello successivo
-  const next = G.level + 1 < LEVELS.length ? G.level + 1 : -1;
+  const next = !L.free && G.level + 1 < LEVELS.length ? G.level + 1 : -1;
   let fresh = false;
-  if (win) {
+  if (win && !L.free) {
     if (next > 0 && progress.unlocked < next + 1) {
       progress.unlocked = next + 1;
       fresh = true;
@@ -276,8 +291,8 @@ function endMatch() {
     store.saveProgress(progress);
   }
   $('unlock').textContent = fresh ? 'Sbloccato il livello ' + (next + 1) + ': ' + LEVELS[next].name : '';
-  if (win && next < 0) $('unlock').textContent = 'Hai vinto tutti i ' + LEVELS.length + ' livelli!';
-  show('unlock', fresh || (win && next < 0));
+  if (win && next < 0 && !L.free) $('unlock').textContent = 'Hai vinto tutti i ' + LEVELS.length + ' livelli!';
+  show('unlock', fresh || (win && next < 0 && !L.free));
   const rows = [
     ['Durata', fmtTime(sim.time)],
     ['Mech costruiti', S.built],
@@ -288,8 +303,8 @@ function endMatch() {
   ];
   $('stats').innerHTML = rows.map((r) => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('');
   show('nextBtn', win && next > 0);
-  $('againBtn').textContent = win ? 'Rigioca' : 'Riprova';
-  $('againBtn').classList.toggle('green', !win);
+  $('againBtn').textContent = L.free ? 'Altro campo' : win ? 'Rigioca' : 'Riprova';
+  $('againBtn').classList.toggle('green', !win || !!L.free);
   show('end', true);
   show('hud', false);
   show('pause', false);
@@ -315,11 +330,11 @@ function openPause() {
   if (!playing()) return;
   G.menuOpen = true;
   $('pauseSub').textContent =
-    'Livello ' + (G.level + 1) + ' · ' + LEVELS[G.level].name + ' · ' + fmtTime(G.sim.time);
+    titleOf(G.L) + ' · ' + G.L.name + ' · ' + fmtTime(G.sim.time);
   $('pMusic').classList.toggle('yes', snd.musicOn);
   $('pSfx').classList.toggle('yes', snd.sfxOn);
   restartArm = false;
-  $('pRestart').textContent = 'Ricomincia livello';
+  $('pRestart').textContent = G.L.free ? 'Ricomincia' : 'Ricomincia livello';
   setPaused(true);
 }
 keyHooks.pause = () => {
@@ -358,7 +373,9 @@ function gameEvents(events) {
       show('pause', false);
       show('pausebanner', false);
     } else if (e.t === 'out') {
-      note(tribeOf(foesOf(LEVELS[G.level])[e.team - 1]).name + ': eliminati!', { good: true, ms: 7000 });
+      if (e.team === ME) continue;
+      const r = rivals(G.L)[e.team - 1];
+      note(tribeOf(r.tribe).name + (r.ally ? ', tuoi alleati: eliminati' : ': eliminati!'), { good: !r.ally, alert: r.ally, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
     } else if (e.t === 'still') {
@@ -410,7 +427,8 @@ function saveNow() {
   const t0 = performance.now();
   G.saveSize = store.saveMatch(G.sim, {
     level: G.level,
-    name: LEVELS[G.level].name,
+    name: G.L.name,
+    free: G.L.free ? G.L : undefined,
     time: Math.floor(G.sim.time),
     cam: { x: R.cam.x, z: R.cam.z, dist: R.cam.dist },
     speed: G.speed,
@@ -460,8 +478,8 @@ function loop(ts) {
   if (!G.started) {
     // dietro ai menu la visuale gira lentamente sulla base
     const t = ts / 1000;
-    R.cam.x = 17 + Math.sin(t * 0.13) * 4;
-    R.cam.z = 14 + Math.cos(t * 0.1) * 3;
+    R.cam.x = scene.x + Math.sin(t * 0.13) * 4;
+    R.cam.z = scene.z + Math.cos(t * 0.1) * 3;
   }
   keysPan(dt);
   R.frame(dt, G.manual ? 1 : G.acc / TICK, running || G.over || !G.started || G.manual);
@@ -683,7 +701,7 @@ $('pRestart').addEventListener('click', () => {
     return;
   }
   store.clearMatch();
-  startMatch(G.level);
+  startMatch(G.L.free ? G.L : G.level);
 });
 $('pExit').addEventListener('click', () => {
   snd.play('click');
@@ -693,12 +711,14 @@ $('pExit').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- menu principale e scelta del livello
 // dietro ai menu si vede una base: una partita ferma, senza nebbia
+const scene = { x: 17, z: 14 };
 function menuScene() {
   G.sim = new Sim({ seed: 1, map: LEVELS[Math.min(progress.unlocked, LEVELS.length) - 1].map });
   R.fogEnabled = false;
   R.setSim(G.sim, ME);
-  R.cam.x = 16;
-  R.cam.z = 14;
+  const b = G.sim.buildings.find((q) => q.team === ME);
+  scene.x = R.cam.x = b.x + 5;
+  scene.z = R.cam.z = b.y + 2;
   R.cam.dist = 30;
   R.guideRing = null;
 }
@@ -714,13 +734,13 @@ function showMenu() {
   clearNotes();
   G.sel.clear();
   menuScene();
-  for (const id of ['end', 'hud', 'pause', 'levels']) show(id, false);
+  for (const id of ['end', 'hud', 'pause', 'levels', 'free']) show(id, false);
   const sv = store.hasMatch();
   show('continueBtn', !!sv);
   if (sv)
-    $('continueSub').textContent = 'Livello ' + (sv.level + 1) + ' · ' + sv.name + ' · ' + fmtTime(sv.time);
+    $('continueSub').textContent = (sv.free ? 'Partita libera' : 'Livello ' + (sv.level + 1)) + ' · ' + sv.name + ' · ' + fmtTime(sv.time);
   $('playBtn').classList.toggle('green', !sv);
-  $('playTxt').textContent = sv ? 'Scegli il livello' : 'Gioca';
+  $('playTxt').textContent = 'Campagna';
   showDataChoice();
   show('start', true);
 }
@@ -778,10 +798,10 @@ function renderLevels() {
       L.name +
       '</b><p>' +
       L.text +
-      '</p><div class="foe">' +
-      foesOf(L)
-        .map((t) => '<i style="background:' + TEAM_HEX(tribeOf(t).color) + '"></i>' + tribeOf(t).name)
-        .join(' ') +
+      '</p><div class="foe' + (rivals(L).length > 1 ? ' many' : '') + '">' +
+      rivals(L)
+        .map((r) => '<span><i style="background:' + TEAM_HEX(colorOf(r)) + '"></i>' + (r.ally ? 'con ' : '') + tribeOf(r.tribe).name + '</span>')
+        .join('') +
       '</div>' +
       (open
         ? '<div class="btn' + (won ? '' : ' green') + '">' + (won ? 'Rigioca' : 'Gioca') + '</div>'
@@ -794,8 +814,21 @@ function renderLevels() {
   $('lvlNext').classList.toggle('off', lvlPage === pages - 1);
   $('lvlNote').textContent = saved
     ? "C'è una partita salvata: cominciandone un'altra si perde."
-    : 'Livelli ' + (from + 1) + '-' + (from + shown.length) + ' di ' + LEVELS.length;
+    : '';
+  // salto veloce: un tasto ogni dieci livelli
+  const ten = Math.floor((from + 1) / 10);
+  $('lvlTens').innerHTML = Array.from({ length: Math.ceil(LEVELS.length / 10) }, (_, k) => {
+    const a = k * 10 + 1;
+    return '<span class="chip' + (k === ten ? ' on' : '') + '" data-p="' + Math.floor((a - 1) / PER_PAGE) + '">' + a + '-' + Math.min(LEVELS.length, a + 9) + '</span>';
+  }).join('');
 }
+$('lvlTens').addEventListener('click', (e) => {
+  const el = e.target.closest('.chip');
+  if (!el) return;
+  snd.play('click');
+  lvlPage = +el.dataset.p;
+  renderLevels();
+});
 for (const [id, d] of [
   ['lvlPrev', -1],
   ['lvlNext', 1],
@@ -835,6 +868,56 @@ $('lvlBack').addEventListener('click', () => {
   snd.play('click');
   showMenu();
 });
+// ---------- multigiocatore: per ora gli altri posti sono del computer
+let freeOpts = libera.clean(prefs.free),
+  freeArm = false;
+function renderFree() {
+  freeArm = false;
+  $('freeRows').innerHTML = libera.ROWS.map(
+    ([k, title, vs]) =>
+      '<div class="frow"><b>' + title + '</b><div>' +
+      vs.map(([v, name]) => '<span class="chip' + (freeOpts[k] === v ? ' on' : '') + '" data-k="' + k + '" data-v="' + v + '">' + name + '</span>').join('') +
+      '</div></div>',
+  ).join('');
+  $('freeGo').textContent = 'Gioca';
+  $('freeNote').textContent = store.hasMatch()
+    ? "C'è una partita salvata: cominciandone un'altra si perde."
+    : 'Il campo cambia a ogni partita. Per ora gli altri giocatori sono il computer.';
+}
+$('freeRows').addEventListener('click', (e) => {
+  const el = e.target.closest('.chip');
+  if (!el) return;
+  snd.play('click');
+  freeOpts = { ...freeOpts, [el.dataset.k]: el.dataset.v };
+  prefs.free = freeOpts;
+  store.savePrefs(prefs);
+  renderFree();
+});
+$('multiBtn').addEventListener('click', () => {
+  snd.unlock();
+  snd.play('click');
+  renderFree();
+  show('start', false);
+  show('free', true);
+});
+$('freeBack').addEventListener('click', () => {
+  snd.play('click');
+  showMenu();
+});
+$('freeInvite').addEventListener('click', () => {
+  snd.play('error');
+  $('freeNote').textContent = 'Le partite con gli amici arriveranno più avanti: per ora si gioca contro il computer.';
+});
+$('freeGo').addEventListener('click', () => {
+  snd.play('click');
+  if (store.hasMatch() && !freeArm) {
+    freeArm = true;
+    $('freeGo').textContent = 'Confermi?';
+    return;
+  }
+  store.clearMatch();
+  startMatch(libera.freeMatch(freeOpts));
+});
 $('continueBtn').addEventListener('click', () => {
   snd.unlock();
   snd.play('click');
@@ -844,7 +927,7 @@ $('continueBtn').addEventListener('click', () => {
     showMenu();
     return;
   }
-  startMatch(saved.extra.level, saved);
+  startMatch(saved.extra.free || saved.extra.level, saved);
 });
 $('nextBtn').addEventListener('click', () => {
   snd.play('click');
@@ -852,7 +935,7 @@ $('nextBtn').addEventListener('click', () => {
 });
 $('againBtn').addEventListener('click', () => {
   snd.play('click');
-  startMatch(G.level);
+  startMatch(G.L.free ? libera.freeMatch(G.L.free) : G.level);
 });
 $('menuBtn').addEventListener('click', () => {
   snd.play('click');
@@ -877,6 +960,7 @@ window.__pm = {
   STEPS,
   stepSim,
   startMatch,
+  libera,
   endMatch,
   updateHud,
   setPaused,

@@ -18,6 +18,7 @@ export const MOB = [
   { [ROCK]: 0.55, [CLIFF]: 0.55 }, // zampe
   { [ROCK]: 0.55, [CLIFF]: 0.55, [WATER]: 0.6 }, // anfibie
   { [ROCK]: 1, [CLIFF]: 1 }, // ragno
+  { [ROCK]: 0.75, [CLIFF]: 0.75, [WATER]: 1 }, // abissale
 ];
 // Classi di corazza: 0 leggera, 1 media, 2 pesante, 3 edificio, 4 volante
 export const CHASSIS = {
@@ -26,7 +27,7 @@ export const CHASSIS = {
   corsa: { name: 'Da corsa', short: 'Da corsa', hp: 105, speed: 3.8, cost: 75, armor: 0, r: 0.42 },
   medio: { name: 'Gomme medie', short: 'Medio', hp: 190, speed: 2.4, cost: 100, armor: 1, r: 0.52 },
   pesante: { name: 'Cingoli pesanti', short: 'Pesante', hp: 400, speed: 1.5, cost: 160, armor: 2, r: 0.66 },
-  volante: { name: 'Volante', short: 'Volante', hp: 210, speed: 3.2, cost: 125, armor: 4, r: 0.44, fly: true },
+  volante: { name: 'Volante', short: 'Volante', hp: 210, speed: 3.2, cost: 142, armor: 4, r: 0.44, fly: true },
 };
 export const WEAPONS = {
   mitra: { name: 'Mitra', dmg: 4.4, cd: 0.2, range: 4.5, cost: 40, mult: [1.3, 1, 0.65, 0.65, 1], speed: 0 },
@@ -63,7 +64,7 @@ export const BUILDINGS = {
     time: 12,
     sight: 10,
     turret: true,
-    gun: { dmg: 20, cd: 0.5, range: 9, mult: [1.1, 1, 0.9, 1, 0.9] },
+    gun: { dmg: 20, cd: 0.5, range: 9, mult: [1.1, 1, 0.9, 1, 1] },
   },
   // colpisce da molto lontano, ma spara piano: i mech leggeri le arrivano sotto
   lanciamissili: {
@@ -75,7 +76,7 @@ export const BUILDINGS = {
     sight: 11,
     turret: true,
     lab: true,
-    gun: { dmg: 60, cd: 2.4, range: 12, speed: 13, mult: [0.5, 1, 1.2, 1, 1.15] },
+    gun: { dmg: 60, cd: 2.4, range: 12, speed: 13, mult: [0.5, 1, 1.2, 1, 1.3] },
   },
 };
 export const isTurret = (type) => !!BUILDINGS[type].turret;
@@ -115,7 +116,7 @@ export function sightOf(b) {
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
 export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'officina', 'torretta', 'lanciamissili'];
 export const HARV = {
   name: 'Raccoglitore',
@@ -160,7 +161,8 @@ export function design(ch, wp, mods = []) {
   let hp = C.hp,
     speed = C.speed * (W.run || 1),
     cost = C.cost + W.cost,
-    mob = C.mob || 0;
+    mob = C.mob || 0,
+    regen = 0;
   for (const m of mods) {
     const f = RESEARCH[m].fx;
     hp *= f.hp || 1;
@@ -173,9 +175,11 @@ export function design(ch, wp, mods = []) {
     if (f.splash) W.splash = f.splash;
     if (f.chain) W.chain = f.chain;
     if (f.dash) W.dash = true;
+    if (f.slow) W.slow = f.slow;
+    regen = f.regen || regen;
     for (const a in f.vs || {}) W.mult[a] *= f.vs[a];
   }
-  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, mob, W };
+  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, mob, regen, W };
   memoD.set(key, d);
   return d;
 }
@@ -283,9 +287,12 @@ export class Sim {
     this.cobAt = -1;
     this.drawAt = 0; // quando scatta il pareggio, se nessuno si muove più
     this.winner = -1;
-    this.nt = m.bases.length; // squadre in campo: 2 oppure 3
+    this.nt = m.bases.length; // squadre in campo: da 2 a 4
     // schieramenti: squadre con lo stesso numero sono alleate
     this.sides = opts.sides || (opts.restore && opts.restore.sides) || m.bases.map((_, t) => t);
+    // people: squadre comandate da persone. Con una sola la partita finisce quando lei cade; con più d'una continua
+    // finché resta uno schieramento solo, e chi è caduto guarda gli altri
+    this.people = opts.people || (opts.restore && opts.restore.people) || [0];
     this.teams = m.bases.map((base, t) => ({
       id: t,
       out: false, // eliminata
@@ -353,6 +360,7 @@ export class Sim {
       drawAt: this.drawAt,
       cobAt: this.cobAt,
       sides: this.sides,
+      people: this.people,
       crystal,
       fieldTotals: this.fields.map((f) => f.total),
       teams: this.teams.map((T) => ({
@@ -494,6 +502,34 @@ export class Sim {
     return this.inMap(cx, cy) && this.hgt[cy * N + cx] >= 1;
   }
   // gittata in più di chi sta in alto contro chi sta in basso
+  // Le montagne fermano i colpi (gli alberi no). Restituisce fin dove arriva un colpo lungo il segmento, da 0 a 1.
+  // Chi sta in cima a una roccia non è coperto da quella su cui sta; uno spigolo appena sfiorato non conta.
+  // seen: per disegnare il cerchio della gittata, le montagne mai viste non si anticipano
+  shotReach(x0, y0, x1, y1, seen) {
+    const rock = this.rock,
+      d = Math.hypot(x1 - x0, y1 - y0),
+      n = Math.ceil(d / 0.25),
+      on = (x, y) => (this.inMap(Math.floor(x), Math.floor(y)) && rock[Math.floor(y) * N + Math.floor(x)] === ROCK ? 1.5 : 0),
+      a = on(x0, y0),
+      b = seen ? 0 : on(x1, y1);
+    let hit = 0;
+    for (let i = 1; i < n; i++) {
+      const q = (d * i) / n;
+      if (q < a || d - q < b) continue;
+      const cx = Math.floor(x0 + ((x1 - x0) * i) / n),
+        cy = Math.floor(y0 + ((y1 - y0) * i) / n);
+      if (!this.inMap(cx, cy) || rock[cy * N + cx] !== ROCK || (seen && !seen[cy * N + cx])) hit = 0;
+      else if (++hit > 2) return (i - 2) / n;
+    }
+    return 1;
+  }
+  canShoot(s, t) {
+    if (s.fly || t.fly) return true;
+    // di un edificio basta vederne il lato più vicino
+    const x = t.isB ? Math.min(t.gx + t.size, Math.max(t.gx, s.x)) : t.x,
+      y = t.isB ? Math.min(t.gy + t.size, Math.max(t.gy, s.y)) : t.y;
+    return this.shotReach(s.x, s.y, x, y) === 1;
+  }
   _rangeBonus(s, t) {
     return !s.fly && this.high(s.x, s.y) && (t.fly || !this.high(t.x, t.y)) ? HIGH_RANGE : 0;
   }
@@ -717,6 +753,8 @@ export class Sim {
       for (let x = gx; x < gx + s; x++) {
         if (!T.explored[y * N + x]) return { ok: false, reason: 'Zona inesplorata' };
         if (this.noBuild[y * N + x]) return { ok: false, reason: 'Il passaggio deve restare libero' };
+        // angoli chiusi fra l'acqua e le rocce: un edificio lì non servirebbe a nessuno
+        if (this.map.reach && !this.map.reach[y * N + x]) return { ok: false, reason: 'Qui a piedi non si arriva' };
       }
     }
     let near = false;
@@ -1339,8 +1377,11 @@ export class Sim {
     if ((this.tick + u.id) % 20) return;
     if (Math.hypot(u.x - u.ckx, u.y - u.cky) < 0.35) {
       u.stuck++;
-      this._repath(u, u.order.x, u.order.y);
-      u.pathFor = 1;
+      // non a ogni controllo: chi è lento sulle pareti tornerebbe sempre al punto di partenza
+      if (u.stuck % 4 === 1) {
+        this._repath(u, u.order.x, u.order.y);
+        u.pathFor = 1;
+      }
       if (u.stuck > 1) u.slip = this.tick + 40;
     } else u.stuck = 0;
     u.ckx = u.x;
@@ -1358,7 +1399,7 @@ export class Sim {
       dy = ty - u.y,
       d = Math.hypot(dx, dy),
       here = u.mob ? this.paceAt(u, u.x, u.y) || 1 : 1,
-      step = u.speed * here * (u.boost > this.tick ? 2.6 : 1) * dt;
+      step = u.speed * here * (u.boost > this.tick ? 2.6 : 1) * (u.slowT > this.tick ? u.slowK : 1) * dt;
     if (d <= step) {
       u.x = tx;
       u.y = ty;
@@ -1404,7 +1445,7 @@ export class Sim {
         d = Math.hypot(e.x - x, e.y - y);
       if (d > range + 0.5 || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[e.armor]) * (e.kind === 'harv' ? 1.6 : 1) * (0.6 + (0.4 * e.hp) / e.maxHp); // meglio finire i feriti
-      if (s < bs) {
+      if (s < bs && this.canShoot(src, e)) {
         bs = s;
         best = e.id;
       }
@@ -1415,7 +1456,7 @@ export class Sim {
         d = this._distTo(x, y, e);
       if (d > range || !vis[Math.floor(e.y) * N + Math.floor(e.x)]) continue;
       const s = ((d + 1.5) / mult[3]) * (BUILDINGS[e.type].gun && e.done ? 1.3 : 2.2);
-      if (s < bs) {
+      if (s < bs && this.canShoot(src, e)) {
         bs = s;
         best = e.id;
       }
@@ -1426,6 +1467,7 @@ export class Sim {
   _damage(t, amount, srcTeam, src) {
     if (t.dead || t.hp <= 0) return;
     t.hp -= amount;
+    t.hurtT = this.tick;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
     if (t.isB && !this.teams[srcTeam].firstHit) this.teams[srcTeam].firstHit = this.time;
     if (t.isB || t.kind === 'harv') {
@@ -1450,7 +1492,7 @@ export class Sim {
         if (t.kind === 'mech') {
           S.kills++;
           V.lost++;
-        }
+        } else if (this.ais[t.team]) this.ais[t.team].lostHarvester?.(t);
         this.ev({
           t: 'die',
           b: false,
@@ -1471,9 +1513,10 @@ export class Sim {
   _eliminate(team, by) {
     this.teams[team].out = true;
     const left = this.teams.filter((T) => !T.out);
-    if (team === 0 || left.every((T) => !this.foes(T.id, left[0].id))) {
+    const alone = this.people.length === 1 && team === this.people[0];
+    if (alone || left.every((T) => !this.foes(T.id, left[0].id))) {
       this.over = true;
-      this.winner = team === 0 ? by : left[0].id;
+      this.winner = alone ? by : left[0].id;
       this.ev({ t: 'over', winner: this.winner });
       return;
     }
@@ -1513,6 +1556,7 @@ export class Sim {
         dmg: W.dmg,
         mult: W.mult,
         splash: W.splash || null,
+        slow: W.slow || null,
         life: 0,
         dist0: Math.hypot(t.x - src.x, t.y - src.y),
       });
@@ -1531,12 +1575,19 @@ export class Sim {
         tb: t.isB,
       });
       this._damage(t, W.dmg * m, team, src.id);
+      this._slow(t, W.slow);
       if (W.chain) this._chain(t, W, team, src.id);
       if (W.splash) {
         this._splash(t.x, t.y, t, W, team, src.id);
         this.ev({ t: 'blast', x: t.x, y: t.y, r: W.splash[0], team });
       }
     }
+  }
+  // colpo che rallenta: vale solo per chi si muove, e non si somma
+  _slow(t, S) {
+    if (!S || t.isB || t.dead) return;
+    t.slowK = S[0];
+    t.slowT = this.tick + Math.round(S[1] / TICK);
   }
   // fascio elettrico: dal bersaglio salta al nemico più vicino non ancora colpito, ogni volta con metà del danno
   _chain(from, W, team, src) {
@@ -1574,9 +1625,12 @@ export class Sim {
   }
 
   _tickMech(u, dt) {
-    const W = weaponOf(u),
+    const D = design(u.ch, u.wp, u.mods),
+      W = D.W,
       o = u.order;
     u.cd -= dt;
+    // chi si ripara da solo lo fa solo se da un po' nessuno lo colpisce
+    if (D.regen && u.hp < u.maxHp && this.tick - (u.hurtT || 0) > 100) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * D.regen * dt);
     u.moving = false;
     let t = u.target ? this.byId.get(u.target) : null;
     if (t && (t.dead || !this.foes(t.team, u.team))) {
@@ -1627,7 +1681,7 @@ export class Sim {
     if (t) {
       const d = this._distTo(u.x, u.y, t);
       const vis = t.isB || this.visible(u.team, t.x, t.y);
-      if (d <= W.range + this._rangeBonus(u, t) && vis) {
+      if (d <= W.range + this._rangeBonus(u, t) && vis && this.canShoot(u, t)) {
         inRange = true;
         const want = Math.atan2(t.y - u.y, t.x - u.x);
         u.aim = turnTo(u.aim, want, 7 * dt);
@@ -1733,15 +1787,55 @@ export class Sim {
     }
     return best;
   }
+  // Dove scaricare: si sceglie una volta per viaggio, guardando la strada vera (fra muri e fiumi la più vicina in linea
+  // d'aria può essere lontanissima), e non si cambia idea a metà strada.
+  _dropTrip(u) {
+    const old = u.drop && this.byId.get(u.drop);
+    if (old && !old.dead && old.done && old.team === u.team) return old;
+    const near = this.buildings
+      .filter((b) => b.team === u.team && b.done && (b.type === 'raffineria' || b.type === 'centro'))
+      .map((b) => ({ b, d: Math.hypot(b.x - u.x, b.y - u.y) + (b.type === 'centro' ? 6 : 0) }))
+      .sort((p, q) => p.d - q.d || p.b.id - q.b.id)
+      .slice(0, 3);
+    let best = null,
+      bd = 1e9;
+    for (const { b, d } of near) {
+      if (d >= bd) break; // più lontana in linea d'aria di una strada già trovata
+      let way = d;
+      if (near.length > 1 && d > 5) {
+        const [tx, ty] = this._besideOf(b, u),
+          p = this._path(u, tx, ty) || [];
+        way = b.type === 'centro' ? 6 : 0;
+        let x = u.x,
+          y = u.y;
+        for (let i = 0; i < p.length; i += 2) {
+          way += Math.hypot(p[i] - x, p[i + 1] - y);
+          x = p[i];
+          y = p[i + 1];
+        }
+        way += Math.hypot(tx - x, ty - y) * 4; // non ci si arriva: vale solo se non c'è altro
+      }
+      if (way < bd) {
+        bd = way;
+        best = b;
+      }
+    }
+    u.drop = best ? best.id : 0;
+    return best;
+  }
+  _besideOf(b, u) {
+    return [Math.min(b.gx + b.size + 0.5, Math.max(b.gx - 0.5, u.x)), Math.min(b.gy + b.size + 0.5, Math.max(b.gy - 0.5, u.y))];
+  }
   _pickCrystal(u) {
     // campo preferito se ha ancora cristalli, altrimenti il più vicino non esaurito
     let f = u.field >= 0 ? this.fields[u.field] : null;
-    if (!f || f.total <= 0) {
+    const ai = this.ais[u.team];
+    if (!f || f.total <= 0 || (ai && ai.unsafe?.(f))) {
       const home = this.byId.get(u.home) || this._dropFor(u) || u;
       let bd = 1e9;
       f = null;
       for (const g of this.knownFields(u.team)) {
-        if (g.total <= 0) continue;
+        if (g.total <= 0 || (ai && ai.unsafe?.(g))) continue;
         const d = Math.hypot(g.x - home.x, g.y - home.y) + Math.hypot(g.x - u.x, g.y - u.y) * 0.3;
         if (d < bd) {
           bd = d;
@@ -1863,15 +1957,14 @@ export class Sim {
         break;
       }
       case 'toBase': {
-        const b = this._dropFor(u);
+        const b = this._dropTrip(u);
         if (!b) {
           u.wait = 1;
           u.hs = 'waitBase';
           break;
         }
         if (!u.path || u.dropId !== b.id) {
-          const tx = Math.min(b.gx + b.size + 0.5, Math.max(b.gx - 0.5, u.x)),
-            ty = Math.min(b.gy + b.size + 0.5, Math.max(b.gy - 0.5, u.y));
+          const [tx, ty] = this._besideOf(b, u);
           if (u.dropId !== b.id) u.trav = 0; // cambio di meta (per esempio una raffineria nuova): non è un blocco
           u.dropId = b.id;
           u.path = this._path(u, tx, ty);
@@ -1881,7 +1974,13 @@ export class Sim {
           if (this._distTo(u.x, u.y, b) < 1.3) {
             u.hs = 'unload';
             u.timer = HARV.unloadT;
-          } else u.path = null;
+          } else {
+            // strada chiusa: si riprova fra un attimo, non a ogni passo
+            u.path = null;
+            u.drop = 0;
+            u.wait = 0.5;
+            u.hs = 'waitBase';
+          }
         }
         break;
       }
@@ -1898,6 +1997,7 @@ export class Sim {
           T.stats.harvested += u.cargo;
           this.ev({ t: 'cash', team: u.team, x: u.x, y: u.y, amount: u.cargo });
           u.cargo = 0;
+          u.drop = 0;
           u.hs = 'seek';
           u.path = null;
         }
@@ -2043,7 +2143,7 @@ export class Sim {
     if (gun) {
       b.cd -= dt;
       let t = b.target ? this.byId.get(b.target) : null;
-      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y))) t = null;
+      if (t && (t.dead || this._distTo(b.x, b.y, t) > gun.range + this._rangeBonus(b, t) || !this.visible(b.team, t.x, t.y) || !this.canShoot(b, t))) t = null;
       if (!t && (this.tick + b.id) % 5 === 0) {
         const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
@@ -2088,15 +2188,19 @@ export class Sim {
           }
         }
     };
+    // gli alleati si passano ciò che vedono
+    const all = (team, ...a) => {
+      for (const T of this.teams) if (!this.foes(T.id, team) && !(T.out && T.id !== team)) stamp(T, ...a);
+    };
     for (const u of this.units)
-      stamp(
-        this.teams[u.team],
+      all(
+        u.team,
         u.x,
         u.y,
         u.kind === 'mech' ? mechSight(u) - (u.fly ? HIGH_SIGHT : 0) : HARV.sight,
         u.fly || this.high(u.x, u.y),
       );
-    for (const b of this.buildings) stamp(this.teams[b.team], b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
+    for (const b of this.buildings) all(b.team, b.x, b.y, b.done ? sightOf(b) : 5, this.high(b.x, b.y));
     for (const b of this.buildings) {
       for (const T of this.teams) {
         if (T.id === b.team) continue;
@@ -2150,7 +2254,7 @@ export class Sim {
       cob = this.teams.reduce((n, T) => n + T.stats.harvested, 0),
       // nessun mech in campo e cobalto che non arriva più a nessuno: anche questo è uno stallo
       dry = !this.units.some((u) => u.kind === 'mech' && !u.dead) && !this.buildings.some((b) => b.queue.length) && cob === this.cobAt && alive.every((T) => T.money < this.designNow(T.id).cost),
-      alone = !all && !dry && still.some((T) => T.id === 0) && this.time - Math.max(this.teams[0].lastHit.t, this.teams[0].lastUnitHit || 0) > 5;
+      alone = !all && !dry && this.people.length === 1 && still.some((T) => T.id === this.people[0]) && this.time - Math.max(this.teams[this.people[0]].lastHit.t, this.teams[this.people[0]].lastUnitHit || 0) > 5;
     this.cobAt = cob;
     if (!all && !alone && !dry) {
       this.drawAt = 0;
@@ -2268,6 +2372,7 @@ export class Sim {
         this.ev({ t: 'impact', wp: p.wp, x: p.tx, y: p.ty, tid: p.tid, team: p.team, tb: !!(t && t.isB) });
         if (p.splash) this.ev({ t: 'blast', x: p.tx, y: p.ty, r: p.splash[0], team: p.team });
         if (t && !t.dead) this._damage(t, p.dmg * p.mult[t.armor], p.team, p.src);
+        if (t) this._slow(t, p.slow);
         if (p.splash) this._splash(p.tx, p.ty, t, p, p.team, p.src);
       } else {
         p.x += (dx / d) * st;

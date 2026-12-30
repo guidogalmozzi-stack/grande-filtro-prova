@@ -3,8 +3,8 @@ import * as THREE from '../vendor/three.module.js';
 import { N, makeRng } from './sim.js';
 import { MARGIN as GROUND_MARGIN } from './terrain.js';
 
-export const TEAM_COLORS = [0x1e8fff, 0xff4a2e, 0xffc02a];
-export const TEAM_CSS = ['#3aa0ff', '#ff5a3c', '#ffc02a'];
+export const TEAM_COLORS = [0x1e8fff, 0xff4a2e, 0xffc02a, 0xc070ff];
+export const TEAM_CSS = ['#3aa0ff', '#ff5a3c', '#ffc02a', '#c070ff'];
 // il colore dell'avversario è quello della sua tribù
 export function setTeamColor(t, hex) {
   TEAM_COLORS[t] = hex;

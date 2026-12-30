@@ -1,13 +1,17 @@
 // Progetto Mech - i due alberi dei potenziamenti: solo dati e conti, nessuna grafica.
 // Un albero per l'arma, uno per il telaio. Tutti partono dal centro: mitra e gomme leggere.
-// In ogni albero si prende un ramo (step 1) e poi una sua specializzazione (step 2): le altre strade si chiudono.
+// In ogni albero si prende un ramo (step 1), una sua specializzazione (step 2) e infine una delle due evoluzioni di
+// quella (step 3): le altre strade si chiudono.
 // Ogni squadra produce UN SOLO modello di mech, quello scelto nei due alberi; i mech già costruiti restano com'erano.
 //   g: 'a' arma, 'v' telaio; up: ramo da cui parte una specializzazione
 //   effetti (fx): hp, speed, dmg, cd (moltiplicatori), cost, range (in più), splash [raggio, quota], vs {classe: moltiplicatore},
+//   regen (quota di vita al secondo quando non lo colpiscono), slow [velocità rimasta, secondi] a chi viene colpito,
 //   chain [distanza, quota, rimbalzi], dash (scatto finale), mob (dove passa: vedi MOB in sim.js)
 
 const main = (g, name, cost, time, pro, con) => ({ g, step: 1, up: '', name, cost, time, pro, con, fx: {} });
 const tip = (up, name, cost, time, fx, pro, con) => ({ g: '', step: 2, up, name, cost, time, pro, con, fx });
+// terzo passo: caro e lungo, ripaga nelle partite lunghe e ricche delle mappe grandi
+const end = (up, name, fx, pro, con, cost = 380, time = 45) => ({ g: '', step: 3, up, name, cost, time, pro: [pro], con: [con], fx });
 export const RESEARCH = {
   // ---- arma
   lame: main('a', 'Lame', 150, 22, ['Corpo a corpo: il danno più alto', 'Il mech corre di più'], ['Devono arrivare a contatto', 'Fanno poco a chi vola']),
@@ -41,11 +45,55 @@ export const RESEARCH = {
   motori: tip('pesante', 'Doppio motore', 200, 28, { speed: 1.4, cost: 45 }, ['Pesante che tiene il passo dei medi'], ['Nessuna corazza in più']),
   caccia: tip('volante', 'Caccia', 200, 28, { speed: 1.35, hp: 0.95, cost: 30 }, ['Il più veloce: colpisce e fugge'], ['Corazza sottile']),
   bombardiere: tip('volante', 'Bombardiere', 220, 30, { hp: 1.2, speed: 0.8, cost: 45 }, ['Volante corazzato'], ['Lento per un volante, molto caro']),
+  // ---- arma, terzo passo
+  uncini: end('balzo', 'Uncini', { dmg: 1.12, slow: [0.45, 1.6], cost: 35 }, 'Chi viene colpito quasi non riesce più a scappare', 'Il danno sale di poco'),
+  dilania: end('balzo', 'Dilania', { dmg: 1.35, cost: 45 }, 'Il colpo più forte di tutti', 'Serve sempre il contatto'),
+  vortice: end('falce', 'Vortice', { splash: [1.9, 0.42], cost: 45 }, 'Falcia interi gruppi in un colpo', 'Contro un nemico solo non cambia nulla'),
+  seghe: end('falce', 'Seghe', { cd: 0.74, cost: 45 }, 'Colpi molto più rapidi', 'L’area resta la stessa'),
+  tempesta: end('rotanti', 'Tempesta', { cd: 0.74, cost: 45 }, 'Un muro di proiettili', 'Bisogna restare vicini'),
+  perforanti: end('rotanti', 'Nucleo duro', { dmg: 1.08, vs: { 2: 1.6, 3: 1.6 }, cost: 40 }, 'Buca finalmente pesanti ed edifici', 'Contro i leggeri cambia poco'),
+  tiratore: end('canna', 'Tiratore', { range: 1.6, dmg: 1.12, cost: 45 }, 'La raffica più lunga del gioco', 'Danno al secondo modesto'),
+  gemelle: end('canna', 'Canne gemelle', { cd: 0.74, cost: 45 }, 'Due canne: molti più colpi', 'La gittata non cambia'),
+  prisma: end('raggio', 'Prisma', { range: 1.5, dmg: 1.1, cost: 45 }, 'Il raggio arriva lontanissimo', 'Contro i pesanti resta debole'),
+  fusione: end('raggio', 'Fusione', { dmg: 1.2, vs: { 2: 1.35, 3: 1.35 }, cost: 45 }, 'Scioglie anche pesanti ed edifici', 'La gittata non cambia'),
+  fulmine: end('elettrico', 'Fulmine', { chain: [3.6, 0.7, 3], dmg: 1.1, cost: 45 }, 'Un rimbalzo in più, e perde meno forza', 'Contro un nemico solo è sprecato'),
+  scossa: end('elettrico', 'Scossa', { dmg: 1.15, slow: [0.6, 1], cost: 40 }, 'Chi viene colpito rallenta', 'I rimbalzi restano due'),
+  uranio: end('perforante', 'Uranio', { dmg: 1.32, cost: 50 }, 'Un colpo che piega qualsiasi corazza', 'Spara sempre piano'),
+  obice: end('perforante', 'Obice', { range: 1.8, dmg: 1.1, cost: 45 }, 'Colpisce le torrette restando lontano', 'Danno quasi uguale'),
+  onda: end('esplosivo', 'Onda d’urto', { splash: [2.1, 0.44], cost: 50 }, 'L’esplosione prende un gruppo intero', 'Lento a ricaricare'),
+  automatico: end('esplosivo', 'Automatico', { cd: 0.76, cost: 50 }, 'Ricarica molto più in fretta', 'L’area non cambia'),
+  balistico: end('assedio', 'Balistico', { range: 1.8, dmg: 1.22, cost: 45 }, 'La gittata più lunga del gioco', 'Da vicino è in difficoltà'),
+  bunker: end('assedio', 'Spacca bunker', { dmg: 1.15, vs: { 2: 1.25, 3: 1.5 }, cost: 45 }, 'Demolisce torrette e quartier generali', 'Contro i leggeri cambia poco'),
+  tappeto: end('grappolo', 'A tappeto', { splash: [2.1, 0.39], cost: 50 }, 'Copre una zona molto più larga', 'Poco danno a un nemico solo'),
+  salva: end('grappolo', 'Salva', { cd: 0.76, cost: 50 }, 'Una raffica dietro l’altra', 'L’area non cambia'),
+  // ---- telaio, terzo passo
+  granchio: end('anfibie', 'Granchio', { hp: 1.38, cost: 45 }, 'Guscio robusto', 'Sempre lento in acqua e sulle pareti'),
+  abissale: end('anfibie', 'Abissale', { hp: 1.22, speed: 1.12, mob: 4, cost: 40 }, 'In acqua corre come a terra', 'Corazza quasi uguale'),
+  tarantola: end('ragno', 'Tarantola', { hp: 1.38, cost: 45 }, 'Molta più corazza', 'Non diventa più veloce'),
+  saltatore: end('ragno', 'Saltatore', { speed: 1.25, hp: 1.2, cost: 40 }, 'Arriva ovunque per primo', 'Resta fragile'),
+  razzo: end('turbo', 'Razzo', { speed: 1.22, hp: 1.12, cost: 30 }, 'Il più veloce del gioco', 'Corazza sempre minima'),
+  composito: end('turbo', 'Composito', { hp: 1.4, cost: 35 }, 'Corre e regge qualche colpo in più', 'Non diventa più veloce'),
+  locuste: end('sciame', 'Locuste', { cost: -20, speed: 1.05 }, 'Costano ancora meno', 'Cadono con pochi colpi'),
+  alveare: end('sciame', 'Alveare', { hp: 1.3, regen: 0.02, cost: 20 }, 'Si riparano da soli lontano dagli spari', 'Un po’ più cari'),
+  incursore: end('assalto', 'Incursore', { speed: 1.2, hp: 1.15, cost: 40 }, 'Colpisce e se ne va prima della risposta', 'Corazza media'),
+  ariete: end('assalto', 'Ariete', { hp: 1.38, cost: 45 }, 'Sfonda le difese restando veloce', 'Non diventa più veloce'),
+  bastione: end('blindata', 'Bastione', { hp: 1.42, speed: 0.94, cost: 50 }, 'Un muro che cammina', 'Ancora un po’ più lento'),
+  meccanico: end('blindata', 'Meccanico', { hp: 1.18, regen: 0.02, cost: 45 }, 'Si ripara da solo lontano dagli spari', 'In battaglia cambia poco'),
+  colosso: end('fortezza', 'Colosso', { hp: 1.42, speed: 0.92, cost: 85 }, 'Nessuno regge più colpi', 'Il più caro e il più lento', 420, 50),
+  reattore: end('fortezza', 'Reattore', { hp: 1.12, speed: 1.18, regen: 0.015, cost: 70 }, 'Si ripara da solo e cammina di più', 'Molto caro', 420, 50),
+  panzer: end('motori', 'Panzer', { hp: 1.38, cost: 65 }, 'Corazza enorme al passo dei medi', 'Molto caro'),
+  turbina: end('motori', 'Turbina', { speed: 1.22, hp: 1.12, cost: 55 }, 'Un pesante veloce come un medio leggero', 'Corazza quasi uguale'),
+  fantasma: end('caccia', 'Fantasma', { speed: 1.2, hp: 1.14, cost: 45 }, 'Colpisce e sparisce', 'Corazza sottile'),
+  intercettore: end('caccia', 'Intercettore', { hp: 1.35, cost: 50 }, 'Regge il fuoco un po’ più a lungo', 'Non diventa più veloce'),
+  incrociatore: end('bombardiere', 'Incrociatore', { hp: 1.36, cost: 65 }, 'Il volante più resistente', 'Lento e carissimo'),
+  vento: end('bombardiere', 'Vento di coda', { speed: 1.3, hp: 1.12, cost: 50 }, 'Bombardiere che tiene il passo', 'Corazza quasi uguale'),
 };
 export const RKEYS = Object.keys(RESEARCH);
 for (const k of RKEYS) if (RESEARCH[k].up) RESEARCH[k].g = RESEARCH[RESEARCH[k].up].g;
 export const ROOT = { a: 'mitra', v: 'leggero' }; // il centro dei due alberi
 export const MAINS = { a: RKEYS.filter((k) => RESEARCH[k].g === 'a' && RESEARCH[k].step === 1), v: RKEYS.filter((k) => RESEARCH[k].g === 'v' && RESEARCH[k].step === 1) };
+// tutte le strade complete di un albero: [ramo, specializzazione, evoluzione]
+export const roads = (g) => MAINS[g].flatMap((a) => tipsOf(a).flatMap((b) => tipsOf(b).map((c) => [a, b, c])));
 export const tipsOf = (k) => RKEYS.filter((t) => RESEARCH[t].up === k);
 
 // il modello che esce dalle fabbriche con queste ricerche
@@ -72,11 +120,12 @@ export function researchBlock(tech, key) {
   return '';
 }
 
-// Tornare indietro: si paga metà di ciò che si toglie, senza rimborso. Togliendo un ramo cade anche la sua specializzazione.
+// Tornare indietro: si paga metà di ciò che si toglie, senza rimborso. Togliendo un ramo cade tutto ciò che ne è venuto dopo.
 export const BACK = 0.5;
 export function backOf(tech, key) {
   if (!tech[key]) return null;
-  const keys = [key, ...tipsOf(key).filter((t) => tech[t])];
+  const keys = [key];
+  for (let i = 0; i < keys.length; i++) keys.push(...tipsOf(keys[i]).filter((t) => tech[t]));
   return { keys, cost: Math.round(keys.reduce((n, k) => n + RESEARCH[k].cost, 0) * BACK) };
 }
 
