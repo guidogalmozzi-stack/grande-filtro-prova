@@ -353,7 +353,7 @@ function buildingPanel(b) {
       lab = sim.hasBuilding(ME, 'laboratorio'),
       keys = Object.keys(HQ_UP);
     if (b.up) sub += '<br>' + HQ_UP[b.up.key].name + ': ' + Math.floor((b.up.t / b.up.time) * 100) + '%';
-    else sub += '<br>' + (H.cloak ? 'Invisibile da lontano, tranne mentre spara.' : 'Se cade, la partita è persa.');
+    else sub += '<br>' + (H.cloak ? { nascosto: '<b class="cy">Nascosto: i nemici non lo vedono.</b>', spara: '<b class="rd">Scoperto: sta sparando.</b>', vicino: '<b class="rd">Scoperto: c’è un nemico vicino.</b>' }[sim.hqCloak(b)] || '' : 'Se cade, la partita è persa.');
     sub += '<br>Danni/s <b>' + Math.round(H.gun.dmg / H.gun.cd) + '</b> · Gittata <b>' + String(H.gun.range).replace('.', ',') + '</b>';
     body =
       '<div class="hqup">' +
@@ -371,7 +371,7 @@ function buildingPanel(b) {
         })
         .join('') +
       '</div>';
-    sig += 'h' + b.mods.length + (b.up ? b.up.key : '');
+    sig += 'h' + sim.hqCloak(b) + b.mods.length + (b.up ? b.up.key : '');
   } else if (b.type === 'raffineria' && b.done) {
     const n = G.sim.harvAt(b);
     sub +=

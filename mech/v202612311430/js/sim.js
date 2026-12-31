@@ -1104,7 +1104,8 @@ export class Sim {
             continue;
           }
           u.order = { type: 'attack', x: t.x, y: t.y, tid: t.id };
-          if (c.near) {
+          if (c.then) u.order.then = k++; // il posto nel gruppo
+          else if (c.near) {
             const off = FORM[Math.min(k++, FORM.length - 1)];
             const gx = Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
               gy = Math.min(N - 0.6, Math.max(0.6, c.y + off[1]));
@@ -1694,7 +1695,11 @@ export class Sim {
         const ot = this.byId.get(o.tid);
         if (!ot || ot.dead) {
           // tocco impreciso, sul terreno accanto al nemico: distrutto quello, si va comunque nel punto toccato
-          u.order = o.go
+          // attacco scelto dal giocatore: si prosegue fin dove il bersaglio è caduto, combattendo chi si incontra
+          const at = o.then >= 0 && this._placeIn(u, o.x, o.y, o.then);
+          u.order = at
+            ? { type: 'amove', x: at[0], y: at[1], tid: 0 }
+            : o.go
             ? { type: 'move', x: o.go[0], y: o.go[1], tid: 0 }
             : { type: 'idle', x: u.x, y: u.y, tid: 0 };
           u.path = null;
@@ -1704,6 +1709,10 @@ export class Sim {
         } else {
           t = ot;
           u.target = ot.id;
+          if (o.then >= 0 && this._sees(u.team, ot)) {
+            o.x = ot.x;
+            o.y = ot.y;
+          }
         }
       }
       if (u.order.type !== 'attack') {
@@ -2267,6 +2276,19 @@ export class Sim {
     out = Int32Array.from(list);
     memo.set(key, out);
     return out;
+  }
+  // il posto del k-esimo di un gruppo attorno a un punto
+  _placeIn(u, x, y, k) {
+    const off = FORM[Math.min(k, FORM.length - 1)],
+      gx = Math.min(N - 0.6, Math.max(0.6, x + off[0])),
+      gy = Math.min(N - 0.6, Math.max(0.6, y + off[1]));
+    return u.fly ? [gx, gy] : this.nearestFree(gx, gy);
+  }
+  // quartier generale con l'invisibilità: '' non ce l'ha, 'nascosto', oppure perché è scoperto ('spara' o 'vicino')
+  hqCloak(b) {
+    if (b.type !== 'centro' || !b.done || !hqStats(b.mods).cloak) return '';
+    if (this.time - b.lastShot < 3) return 'spara';
+    return this.teams.every((T) => T.out || !this.foes(T.id, b.team) || b.hid & (1 << T.id)) ? 'nascosto' : 'vicino';
   }
   // un nemico si vede davvero adesso: di un edificio basta vederne un pezzo
   _sees(team, t) {
