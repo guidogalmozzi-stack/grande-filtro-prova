@@ -173,7 +173,9 @@ function showBrief(L) {
       (T.length > 2 ? shortText(t.text) : t.text) +
       '</p></div>',
   ).join('');
-  $('briefMap').textContent = (L.rule ? L.rule + ' ' : '') + L.text;
+  const lands = G.sim && G.sim.soil.some((q) => q); // mappe con fango e boscaglia
+  $('briefMap').innerHTML =
+    (L.rule ? L.rule + ' ' : '') + L.text + (lands ? '<br><span style="color:#fff">Fango:</span> le ruote affondano; zampe, cingoli e volanti no. <span style="color:#fff">Boscaglia:</span> nasconde e ripara dai colpi lontani.' : '');
   $('briefFoes').parentNode.classList.toggle('two', T.length > 1);
   $('briefFoes').parentNode.classList.toggle('three', T.length > 2);
   show('brief', true);
@@ -203,6 +205,7 @@ function startMatch(level, saved) {
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
+    rivals(L).forEach((q, i) => sim.ais[i + 1] && (sim.ais[i + 1].sly = q.sly)); // partite salvate prima di questa versione
     G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
     G.guide = x.guide || null;
     G.releaseAt = x.releaseAt === undefined ? -1 : x.releaseAt;
@@ -211,10 +214,11 @@ function startMatch(level, saved) {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
-    rivals(L).forEach(({ tribe, skill, keen }, i) => {
+    rivals(L).forEach(({ tribe, skill, keen, sly }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         keen,
+        sly,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,

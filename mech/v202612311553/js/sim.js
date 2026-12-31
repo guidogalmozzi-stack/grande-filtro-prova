@@ -32,13 +32,21 @@ export const CHASSIS = {
 export const WEAPONS = {
   mitra: { name: 'Mitra', dmg: 4.4, cd: 0.2, range: 4.5, cost: 40, mult: [1.3, 1, 0.65, 0.65, 1], speed: 0 },
   // arma da contatto: devastante da vicino, ma bisogna arrivarci; chi vola si raggiunge a fatica
-  lame: { name: 'Lame', dmg: 30, cd: 0.8, range: 1.5, cost: 55, mult: [1.3, 1.2, 1.1, 1.3, 0.45], speed: 0, run: 1.3 },
-  supermitra: { name: 'Super mitra', dmg: 5.4, cd: 0.17, range: 3.9, cost: 60, mult: [1.5, 1, 0.6, 0.4, 1], speed: 0 },
+  lame: { name: 'Lame', dmg: 35, cd: 0.8, range: 1.5, cost: 55, mult: [1.3, 1.2, 1.1, 1.3, 0.45], speed: 0, run: 1.3 },
+  supermitra: { name: 'Super mitra', dmg: 5.8, cd: 0.17, range: 3.9, cost: 60, mult: [1.5, 1, 0.6, 0.4, 1], speed: 0 },
   // raggio che non si ferma mai: tanti colpi piccoli uno dietro l'altro
   laser: { name: 'Laser', dmg: 4.6, cd: 0.2, range: 5.5, cost: 60, mult: [0.75, 1.5, 0.75, 0.6, 0.9], speed: 0 },
   cannone: { name: 'Cannone', dmg: 38, cd: 1.6, range: 5.5, cost: 70, mult: [0.6, 1.05, 1.5, 1.6, 0.7], speed: 18 },
-  missili: { name: 'Missili', dmg: 47, cd: 2.1, range: 8, cost: 70, mult: [0.7, 1.1, 1.15, 1.2, 1.05], speed: 10 },
+  // near: sotto questa distanza i colpi fanno solo una parte del danno
+  missili: { name: 'Missili', dmg: 44, cd: 2.1, range: 8, cost: 70, mult: [0.7, 1.1, 1.15, 1.2, 1.05], speed: 10, run: 0.95, near: [2.8, 0.45] },
 };
+// Terreni speciali (map.soil): nessun robot rende allo stesso modo dappertutto.
+//   fango: le ruote affondano, i cingoli un po' meno, le zampe no; boscaglia: chi ci sta dentro si vede solo da vicino
+export const MUD = 1,
+  BUSH = 2;
+export const MUD_PACE = { leggero: 0.55, corsa: 0.35, medio: 0.5, pesante: 0.85, zampe: 1.1, volante: 1 };
+export const BUSH_SIGHT = 4.5; // da quanto vicino si scopre chi è nella boscaglia
+export const BUSH_COVER = 0.55; // parte dei danni che passa se il colpo parte da più lontano
 export const CH_KEYS = Object.keys(CHASSIS);
 export const WP_KEYS = Object.keys(WEAPONS);
 
@@ -191,6 +199,13 @@ export function design(ch, wp, mods = []) {
     cost = C.cost + W.cost,
     mob = C.mob || 0,
     regen = 0;
+  // il lanciamissili pesa: su un telaio leggero toglie velocità e colpi
+  if (wp === 'missili' && C.armor === 0) {
+    speed *= 0.82;
+    W.cd *= 1.18;
+  }
+  // in picchiata le lame colpiscono solo di striscio
+  if (C.fly && wp === 'lame') W.dmg *= 0.72;
   for (const m of mods) {
     const f = RESEARCH[m].fx;
     hp *= f.hp || 1;
@@ -300,6 +315,7 @@ export class Sim {
     // ciò che ferma colpi e vista: le montagne e, nei paesaggi viola, anche le guglie rosa (sono roccia, non alberi)
     this.wall = m.rock.map((k) => (k === ROCK || (k === WOOD && m.look.theme === 'viola') ? 1 : 0));
     this.crystal = m.crystal;
+    this.soil = m.soil || new Uint8Array(N * N);
     this.fieldOf = m.fieldOf;
     this.fields = m.fields;
     this.block = new Uint8Array(N * N); // 1 roccia, 2 cristalli, 3 edificio
@@ -510,6 +526,10 @@ export class Sim {
   }
   paceAt(u, x, y) {
     return this._pace(u.mob || 0, Math.floor(x), Math.floor(y));
+  }
+  // quanto rallenta il fango chi ci passa
+  soilPace(u) {
+    return !u.fly && this.soil[Math.floor(u.y) * N + Math.floor(u.x)] === MUD ? MUD_PACE[u.ch] || 0.8 : 1;
   }
   visible(team, x, y) {
     const cx = Math.floor(x),
@@ -1104,7 +1124,8 @@ export class Sim {
             continue;
           }
           u.order = { type: 'attack', x: t.x, y: t.y, tid: t.id };
-          if (c.near) {
+          if (c.then) u.order.then = k++; // il posto nel gruppo
+          else if (c.near) {
             const off = FORM[Math.min(k++, FORM.length - 1)];
             const gx = Math.min(N - 0.6, Math.max(0.6, c.x + off[0])),
               gy = Math.min(N - 0.6, Math.max(0.6, c.y + off[1]));
@@ -1445,7 +1466,7 @@ export class Sim {
     const dx = tx - u.x,
       dy = ty - u.y,
       d = Math.hypot(dx, dy),
-      here = u.mob ? this.paceAt(u, u.x, u.y) || 1 : 1,
+      here = (u.mob ? this.paceAt(u, u.x, u.y) || 1 : 1) * this.soilPace(u),
       step = u.speed * here * (u.boost > this.tick ? 2.6 : 1) * (u.slowT > this.tick ? u.slowK : 1) * dt;
     if (d <= step) {
       u.x = tx;
@@ -1510,6 +1531,10 @@ export class Sim {
     return best;
   }
 
+  // colpi arrivati da lontano su chi è nella boscaglia
+  _shield(t, x, y) {
+    return !t.isB && !t.fly && this.soil[Math.floor(t.y) * N + Math.floor(t.x)] === BUSH && Math.hypot(t.x - x, t.y - y) > BUSH_SIGHT + 1 ? BUSH_COVER : 1;
+  }
   _damage(t, amount, srcTeam, src) {
     if (t.dead || t.hp <= 0) return;
     if (t.type === 'centro') amount *= hqStats(t.mods).arm;
@@ -1590,7 +1615,8 @@ export class Sim {
   _fire(src, t, W, wpKey, team) {
     src.cd = W.cd;
     src.lastShot = this.time;
-    const m = W.mult[t.armor];
+    const m = W.mult[t.armor],
+      dmg = W.dmg * (W.near && !src.isB && this._distTo(src.x, src.y, t) < W.near[0] ? W.near[1] : 1) * this._shield(t, src.x, src.y);
     if (W.speed > 0) {
       this.projectiles.push({
         id: this.nextId++,
@@ -1605,7 +1631,7 @@ export class Sim {
         tx: t.x,
         ty: t.y,
         speed: W.speed,
-        dmg: W.dmg,
+        dmg,
         mult: W.mult,
         splash: W.splash || null,
         slow: W.slow || null,
@@ -1626,7 +1652,7 @@ export class Sim {
         ty: t.y,
         tb: t.isB,
       });
-      this._damage(t, W.dmg * m, team, src.id);
+      this._damage(t, dmg * m, team, src.id);
       this._slow(t, W.slow);
       if (W.chain) this._chain(t, W, team, src.id);
       if (W.splash) {
@@ -1694,7 +1720,11 @@ export class Sim {
         const ot = this.byId.get(o.tid);
         if (!ot || ot.dead) {
           // tocco impreciso, sul terreno accanto al nemico: distrutto quello, si va comunque nel punto toccato
-          u.order = o.go
+          // attacco scelto dal giocatore: si prosegue fin dove il bersaglio è caduto, combattendo chi si incontra
+          const at = o.then >= 0 && this._placeIn(u, o.x, o.y, o.then);
+          u.order = at
+            ? { type: 'amove', x: at[0], y: at[1], tid: 0 }
+            : o.go
             ? { type: 'move', x: o.go[0], y: o.go[1], tid: 0 }
             : { type: 'idle', x: u.x, y: u.y, tid: 0 };
           u.path = null;
@@ -1704,6 +1734,10 @@ export class Sim {
         } else {
           t = ot;
           u.target = ot.id;
+          if (o.then >= 0 && this._sees(u.team, ot)) {
+            o.x = ot.x;
+            o.y = ot.y;
+          }
         }
       }
       if (u.order.type !== 'attack') {
@@ -2268,6 +2302,13 @@ export class Sim {
     memo.set(key, out);
     return out;
   }
+  // il posto del k-esimo di un gruppo attorno a un punto
+  _placeIn(u, x, y, k) {
+    const off = FORM[Math.min(k, FORM.length - 1)],
+      gx = Math.min(N - 0.6, Math.max(0.6, x + off[0])),
+      gy = Math.min(N - 0.6, Math.max(0.6, y + off[1]));
+    return u.fly ? [gx, gy] : this.nearestFree(gx, gy);
+  }
   // quartier generale con l'invisibilità: '' non ce l'ha, 'nascosto', oppure perché è scoperto ('spara' o 'vicino')
   hqCloak(b) {
     if (b.type !== 'centro' || !b.done || !hqStats(b.mods).cloak) return '';
@@ -2276,6 +2317,7 @@ export class Sim {
   }
   // un nemico si vede davvero adesso: di un edificio basta vederne un pezzo
   _sees(team, t) {
+    if (!t.isB && t.bush & (1 << team)) return false; // nascosto nella boscaglia
     if (!t.isB) return this.visible(team, t.x, t.y) || !!(t.fly && t.seenBy & (1 << team));
     if (t.hid !== undefined && t.hid & (1 << team)) return false; // quartier generale invisibile
     const vis = this.teams[team].vis;
@@ -2317,6 +2359,16 @@ export class Sim {
       for (const T of this.teams) {
         const near = (o, r) => !this.foes(o.team, T.id) && (o.x - e.x) ** 2 + (o.y - e.y) ** 2 < r * r;
         if (this.units.some((u) => u.kind === 'mech' && near(u, mechSight(u))) || this.buildings.some((b) => b.done && near(b, sightOf(b)))) e.seenBy |= 1 << T.id;
+      }
+    }
+    // nella boscaglia: lo scopre solo chi gli arriva vicino, o chi lo guarda mentre spara
+    for (const e of this.units) {
+      e.bush = 0;
+      if (e.fly || this.soil[Math.floor(e.y) * N + Math.floor(e.x)] !== BUSH || (e.lastShot && this.time - e.lastShot < 1.5)) continue;
+      for (const T of this.teams) {
+        if (!this.foes(T.id, e.team)) continue;
+        const near = (o) => !this.foes(o.team, T.id) && (o.x - e.x) ** 2 + (o.y - e.y) ** 2 < BUSH_SIGHT ** 2;
+        if (!this.units.some((u) => u.kind === 'mech' && near(u)) && !this.buildings.some(near)) e.bush |= 1 << T.id;
       }
     }
     // quartier generale invisibile: lo scopre solo chi gli arriva vicino, o chi lo guarda mentre spara

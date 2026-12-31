@@ -15,6 +15,7 @@ import {
   flagScope,
 } from './hud.js';
 import { closeTree } from './tree.js';
+import { MECH_DIM } from './gfx.js';
 import { tapped, ghostFinger } from './registro.js';
 
 const _sp = { x: 0, y: 0, z: 0 };
@@ -30,7 +31,7 @@ let lastTap = { t: 0, key: '', x: 0, y: 0 };
 
 // ---------------------------------------------------------------- che cosa c'è sotto il dito
 // Restituisce {unit}, {building}, {crystal, ground} oppure {ground}.
-// Con dei mech selezionati i nemici hanno la precedenza e un'area di tocco più larga.
+// Con dei mech selezionati bisogna toccare proprio il robot, amico o nemico: accanto è terreno, cioè "andate lì".
 export function pick(x, y, mouse) {
   const sim = G.sim,
     T = sim.teams[ME],
@@ -44,7 +45,14 @@ export function pick(x, y, mouse) {
     if (u.team !== ME && !R.sees(u)) continue;
     R.worldToScreen(u.x, u.y, 0.6 + R.unitY(u) - R.groundY(u.x, u.y), _sp);
     const d = Math.hypot(_sp.x - x, _sp.y - y);
-    const lim = foe && armed ? reach * 1.3 : reach;
+    let lim = reach;
+    if (armed && d < reach) {
+      // quanto è grande il robot sullo schermo, con un minimo per il dito quando si guarda da lontano
+      const px = _sp.x,
+        py = _sp.y;
+      R.worldToScreen(u.x + 0.7, u.y + 0.7, 0.6 + R.unitY(u) - R.groundY(u.x, u.y), _sp);
+      lim = Math.min(reach, Math.max(16, Math.hypot(_sp.x - px, _sp.y - py) * 0.7 * (u.kind === 'mech' ? MECH_DIM[u.ch].s : 1.2)));
+    }
     const score = d * (foe && armed ? 0.7 : 1);
     if (d < lim && score < bd) {
       bd = score;
@@ -55,7 +63,7 @@ export function pick(x, y, mouse) {
   const g = R.screenToGround(x, y),
     cx = Math.floor(g.x),
     cy = Math.floor(g.y);
-  if (best && bestD > 17 && !(sim.foes(best.team, ME) && armed)) {
+  if (best && bestD > 17) {
     // il dito è proprio sopra un edificio e l'unità è solo lì accanto: vale l'edificio
     for (const b of sim.buildings) {
       if (b.team !== ME && R.fogEnabled && !T.known.has(b.id)) continue;
@@ -70,14 +78,13 @@ export function pick(x, y, mouse) {
   let hitB = null,
     hd = 1e9;
   for (const b of sim.buildings) {
-    const foe = sim.foes(b.team, ME);
     if (b.team !== ME && R.fogEnabled && !T.known.has(b.id)) continue;
-    const pad = foe && armed ? 0.8 : 0.2;
+    const pad = 0.2;
     const inside =
       g.x >= b.gx - pad && g.x <= b.gx + b.size + pad && g.y >= b.gy - pad && g.y <= b.gy + b.size + pad;
     R.worldToScreen(b.x, b.y, 1.0, _sp);
     const d = Math.hypot(_sp.x - x, _sp.y - y);
-    if ((inside || d < b.size * (foe && armed ? 12 : 9)) && d < hd) {
+    if ((inside || d < b.size * 9) && d < hd) {
       hd = d;
       hitB = b;
     }
@@ -222,15 +229,8 @@ function tap(x, y, mouse, rightClick, shift, stamp) {
   }
   if (foe) {
     if (mechIds.length) {
-      // dito sul terreno accanto a un mech nemico: lo attaccano, ma poi vanno comunque nel punto toccato
-      const g = R.screenToGround(x, y),
-        near = !!hit.unit && hit.d > 20;
-      sim.cmd(ME, {
-        c: 'attack',
-        ids: mechIds,
-        tid: foe.id,
-        ...(near ? { near, x: g.x, y: g.y } : null),
-      });
+      // then: distrutto quello, chi è ancora per strada prosegue fin lì invece di fermarsi
+      sim.cmd(ME, { c: 'attack', ids: mechIds, tid: foe.id, then: true });
       R.marker(foe.x, foe.y, 'attack');
       snd.play('order');
       G.stats.orders++;

@@ -921,6 +921,7 @@ export class Renderer {
     add(T.rockGeometry(), this.matRock, true);
     add(T.propsGeometry(L.tree || 0x4f8f3a), this.matPlain, true);
     add(T.waterGeometry(), this.matWater, false);
+    add(T.mudGeometry(), this.matPlain, false);
     this.matWater.color.set(L.water || 0x2f8fd0);
     this.matWater.emissive.set(L.lava ? 0xb03008 : 0x000000);
     let cells = 0;
@@ -2020,14 +2021,14 @@ export class Renderer {
     for (let i = this.markers.length - 1; i >= 0; i--) {
       const mk = this.markers[i];
       mk.t += dt;
-      const L = mk.type === 'built' ? 0.9 : mk.type === 'site' ? 2.4 : 0.6;
+      const L = mk.type === 'built' ? 0.9 : mk.type === 'site' ? 2.4 : mk.type === 'move' || mk.type === 'attack' ? 1 : 0.6;
       if (mk.t > L) {
         this.markers.splice(i, 1);
         continue;
       }
       const k = mk.t / L;
-      if (mk.type === 'move') this._decal(mk.x, mk.y, 1.9 - k * 0.9, 0, C_MOVE, 1 - k, 2);
-      else if (mk.type === 'attack') this._decal(mk.x, mk.y, 2.6 - k * 1.0, k * 1.5, C_RED, 1 - k, 3);
+      if (mk.type === 'move') this._decal(mk.x, mk.y, 2.4 - k * 1.2, 0, C_MOVE, 1 - k * k, 2);
+      else if (mk.type === 'attack') this._decal(mk.x, mk.y, 3.4 - k * 1.4, k * 1.5, C_RED, 1 - k * k, 3);
       else if (mk.type === 'harvest') this._decal(mk.x, mk.y, 1.9 - k * 0.9, 0, C_GREEN, 1 - k, 2);
       else if (mk.type === 'site') {
         const q = (k * 3) % 1;

@@ -211,6 +211,26 @@ export class Terrain {
     return b.build();
   }
 
+  // fango: una distesa scura e lucida, con il bordo irregolare (null se non ce n'è)
+  mudGeometry() {
+    const m = this.map,
+      b = new Tris(),
+      rng = makeRng(53),
+      dark = new THREE.Color(0x3a2a1e),
+      wet = new THREE.Color(0x6a5442),
+      at = {};
+    // ogni angolo è spostato un po', uguale per le quattro celle che lo toccano
+    const P = (x, y) => (at[y * (N + 1) + x] ||= ((q, w) => [q, this.raw(q, w) + 0.025, w])(x + (rng() - 0.5) * 0.7, y + (rng() - 0.5) * 0.7));
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        if (m.soil[y * N + x] !== 1) continue;
+        const col = () => dark.clone().lerp(wet, rng() < 0.12 ? 0.6 : rng() * 0.3);
+        b.tri(P(x, y), P(x, y + 1), P(x + 1, y), col());
+        b.tri(P(x + 1, y), P(x, y + 1), P(x + 1, y + 1), col());
+      }
+    return b.P.length ? b.build() : null;
+  }
+
   // boschi: abeti e alberi tondi a poche facce, più i ponti (null se non c'è niente)
   propsGeometry(treeColor) {
     const b = new Tris(),
@@ -260,6 +280,24 @@ export class Terrain {
         if (m.rock[y * N + x] !== WOOD) continue;
         tree(x + 0.3 + rng() * 0.4, y + 0.3 + rng() * 0.4, 0.95 + rng() * 0.6);
         if (rng() < 0.35) tree(x + rng(), y + rng(), 0.6 + rng() * 0.4);
+      }
+    // boscaglia: cespugli e canne, si attraversa e nasconde chi ci sta dentro
+    const tuft = (x, z, s) => {
+      const y = this.raw(x, z),
+        col = base.clone().lerp(new THREE.Color(0x6f8f3c), 0.35).multiplyScalar(0.7 + rng() * 0.5);
+      if (rng() < 0.5) {
+        cone(x, y - 0.05, z, 0.3 * s, 0.34 * s, 0.4 * s, 5, col);
+        cone(x, y + 0.29 * s, z, 0.4 * s, 0.3 * s, 0.14 * s, 5, col.clone().multiplyScalar(1.2));
+      } else
+        for (let i = 0; i < 4; i++) cone(x + (rng() - 0.5) * 0.5 * s, y, z + (rng() - 0.5) * 0.5 * s, 0.09 * s, (0.7 + rng() * 0.5) * s, 0, 3, col.clone().multiplyScalar(0.9 + rng() * 0.4));
+    };
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        const q = m.soil[y * N + x];
+        if (q === 2) {
+          tuft(x + rng(), y + rng(), 0.9 + rng() * 0.5);
+          if (rng() < 0.5) tuft(x + rng(), y + rng(), 0.7 + rng() * 0.5);
+        }
       }
     // ponti: assi di traverso, travi e parapetti
     const wood = new THREE.Color(0x9a7046),

@@ -22,6 +22,7 @@ import {
 } from './sim.js';
 import { TURRET_UP, HQ_UP, MAINS, tipsOf, researchBlock, backOf } from './albero.js';
 import { tribeOf } from './tribes.js';
+import { handle, chase, kite, can } from './furbo.js';
 
 // Dall'abilità ai comportamenti. Nessun vantaggio materiale: solo testa e mano.
 export function skillParams(skill) {
@@ -81,6 +82,7 @@ export class AI {
     this.skill = skill;
     this.tribe = opts.tribe || 'frontiera';
     this.keen = !!opts.keen; // sveglio: approfitta degli errori di chi ha davanti (dal livello 7 in poi)
+    this.sly = opts.sly || 0; // dal livello 35: quante mosse conosce contro chi colpisce da lontano (furbo.js)
     this.P = this.params();
     this.rng = makeRng(seed * 7919 + team * 104729 + 13);
     if (opts.restore) {
@@ -307,6 +309,8 @@ export class AI {
         if (m.ids.length > 60) m.ids.shift();
       }
       this.seen.set(u.id, { ch: u.ch, wp: u.wp, kind: u.kind, x: u.x, y: u.y, t: now });
+      if (this.sly && u.kind === 'mech' && weaponOf(u).range >= 9 && u.speed > 3) (this.fastFar ||= {})[u.id] = 1;
+      if (this.sly && u.kind === 'mech') Object.assign(this.seen.get(u.id), { r: weaponOf(u).range, v: u.speed, cost: this.strengthOf(u) });
     }
     for (const [id, e] of this.seen) if (now - e.t > 70) this.seen.delete(id);
   }
@@ -366,6 +370,7 @@ export class AI {
         b = own('officina')[0] || own('laboratorio')[0] || own('raffineria')[1] || own('fabbrica')[1] || own('lanciamissili')[0] || own('torretta')[0];
       if (b) s.cmd(this.team, { c: 'sell', bid: b.id });
     }
+    if (this.sly && chase(this)) return;
     // prossimo edificio
     const fabs = this.mine('fabbrica', true),
       tors = s.buildings.filter((b) => b.team === this.team && isTurret(b.type)),
@@ -588,6 +593,12 @@ export class AI {
         F = this.profile || { ch: {} },
         see = (c) => (m.n > 3 ? m.ch[c] || 0 : (F.ch && F.ch[c]) || 0);
       // tutti cominciano con le gomme leggere: da sole non dicono ancora niente dello stile di chi gioca
+      if (can(this, 'copy')) {
+        // negli ultimi livelli ha imparato la lezione: tiratori lontani e velocissimi
+        this.turnAt = 1e9;
+        this.ends = { assedio: 'balistico', turbo: 'razzo' };
+        return (this.path = ['missili', 'corsa', 'assedio', 'turbo']);
+      }
       const top = CH_KEYS.filter((c) => c !== 'leggero').sort((a, b) => see(b) - see(a))[0];
       if (see(top)) {
         this.turnAt = this.sim.time;
@@ -655,6 +666,10 @@ export class AI {
   }
   nextResearch() {
     const tech = this.sim.techAll(this.team);
+    if (this.chased) {
+      const k = this.path.find((q) => !tech[q] && !researchBlock(tech, q));
+      if (k) return k;
+    }
     if (Object.keys(tech).length >= this.P.research) return this.lastStep(tech);
     return this.tree().find((k) => !tech[k] && !researchBlock(tech, k)) || '';
   }
@@ -1037,6 +1052,12 @@ export class AI {
       this.raidIds.clear();
       order('amove', threat.x, threat.y, true);
     };
+    // chi colpisce da lontano e si ritira chiede una risposta diversa (dal livello 35)
+    if (this.sly && !this.hold && (kite(this, army, cx, cy) || handle(this, army, cx, cy, own))) {
+      if (this.state === 'attack') this.engaged = true;
+      if (threat && s.time >= (this.backT || 0)) this.focusFire(army.filter((u) => u.target), cx, cy);
+      return;
+    }
     switch (this.state) {
       case 'gather': {
         if (threat && P.defend) {
