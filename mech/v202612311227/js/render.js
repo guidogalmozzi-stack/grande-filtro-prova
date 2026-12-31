@@ -882,6 +882,22 @@ export class Renderer {
     return rs.lift;
   }
 
+  // il salto di chi ha le lame: dura mezzo secondo, a metà colpisce
+  _hop(rs, dt) {
+    const t = this.sim.byId.get(rs.hopTo);
+    if (t) {
+      rs.hopX = t.x;
+      rs.hopZ = t.y;
+    }
+    rs.hop = Math.max(0, rs.hop - dt * 2.1);
+    if (rs.hop > 0.62 || rs.hopHit) return;
+    rs.hopHit = true;
+    rs.swing = 1;
+    if (rs.hopX === undefined) return;
+    this.flash(rs.hopX, FLY + 0.5, rs.hopZ, 1.7, hex3(GFX.WEAPON_COLORS.lame || 0xffffff), 0.12);
+    this.sparks(rs.hopX, FLY + 0.5, rs.hopZ, 9, C_SPARK, 4);
+  }
+
   _crystals() {
     // il cobalto si vede solo dove si è già esplorato
     const sim = this.sim,
@@ -1354,6 +1370,13 @@ export class Renderer {
           if (e.wp === 'lame') {
             // fendente: niente raggio, solo scintille e un lampo sul bersaglio
             const rs = src && this.units.get(src.id);
+            if (rs && tgt && tgt.fly && !src.fly) {
+              // contro chi vola si salta: fendente e scintille arrivano in cima al salto (vedi _hop)
+              rs.hop = 1;
+              rs.hopTo = tgt.id;
+              rs.hopHit = false;
+              break;
+            }
             if (rs) rs.swing = 1;
             const hx = e.tx + (e.x - e.tx) * 0.25,
               hz = e.ty + (e.y - e.ty) * 0.25;
@@ -1587,16 +1610,19 @@ export class Renderer {
           }
           rs.recoil = Math.max(0, rs.recoil - adt * 7);
           rs.swing = Math.max(0, (rs.swing || 0) - adt * 4);
+          if (rs.hop > 0) this._hop(rs, adt);
         }
         if (!vis) continue;
         const bob = Math.sin(t * 2.2 + u.id) * 0.012 * (1 - rs.mv);
         const y0 = u.fly ? FLY : gy + (u.mob ? this._climb(u, rs, x, z, gy, adt) : 0);
         // il fendente ruota il busto e lo butta in avanti
         const sw = Math.sin((rs.swing || 0) * Math.PI);
+        // salto contro chi vola: su fino alla sua quota e un po' verso di lui
+        const hop = rs.hop > 0 ? Math.sin(rs.hop * Math.PI) : 0;
         mechMatrices(
           MECH_M,
-          x,
-          z,
+          x + hop * (rs.hopX - x || 0) * 0.55,
+          z + hop * (rs.hopZ - z || 0) * 0.55,
           rs.dir,
           rs.aim + sw * 0.9 * rs.side,
           u.ch,
@@ -1604,7 +1630,7 @@ export class Renderer {
           rs.mv,
           rs.recoil - sw * 2.2,
           bob,
-          y0,
+          y0 + hop * Math.max(0, FLY - y0 - 0.25),
         );
         if (u.wp === 'lame' && rs.swing > 0.95) rs.side = -rs.side;
         this.pHip[u.ch].add(MECH_M[0], col);
@@ -1623,7 +1649,7 @@ export class Renderer {
           this._reach(x, z, reach, u.fly, C_SEL, 0.85);
         }
         if (u.hp < u.maxHp || this.selection.has(u.id))
-          this._bar(x, d.h + 0.35 + y0 - gy, z, u.hp / u.maxHp, 30 * d.s, 0);
+          this._bar(x, d.h + 0.35 + y0 - gy + hop * Math.max(0, FLY - y0 - 0.25), z, u.hp / u.maxHp, 30 * d.s, 0);
       } else {
         if (adt > 0 && u.moving && vis && Math.random() < adt * 5)
           this.dust(x - Math.cos(rs.dir) * 0.5, z - Math.sin(rs.dir) * 0.5, 1, 0.45);

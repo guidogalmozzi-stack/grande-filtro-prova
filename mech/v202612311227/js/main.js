@@ -237,7 +237,7 @@ function startMatch(level, saved) {
   G.endT = 0;
   G.placing = null;
   G.flagMode = 0;
-  G.lastAlert = -99;
+  G.lastAlert = G.lastHarvAlert = -99;
   G.fightT = -99;
   G.pings.length = 0;
   G.sel.clear();
@@ -417,9 +417,11 @@ function gameEvents(events) {
     }
   }
   const L = sim.teams[ME].lastHit;
-  if (L.t > G.lastAlert + 14 && sim.time - L.t < 0.2) {
-    G.lastAlert = L.t;
-    note('La base è sotto attacco!', { alert: true, go: { x: L.x, y: L.y }, key: 'alert' });
+  const harv = L.k === 'harv',
+    last = harv ? 'lastHarvAlert' : 'lastAlert'; // chi colpisce un edificio si annuncia anche subito dopo un raccoglitore
+  if (L.t > G[last] + 14 && sim.time - L.t < 0.2) {
+    G[last] = L.t;
+    note((harv ? 'Raccoglitore' : BUILDINGS[L.k] ? BUILDINGS[L.k].name : 'Edificio') + ' sotto attacco!', { alert: true, go: { x: L.x, y: L.y }, key: 'alert' });
     snd.play('alert');
     ping(L.x, L.y, '#ff5a3c', 3);
   }

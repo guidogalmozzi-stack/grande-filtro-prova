@@ -34,6 +34,7 @@ export const G = {
   qLock: params.has('q'),
   endT: 0,
   lastAlert: -99,
+  lastHarvAlert: -99,
   sellArm: 0,
   fightT: -99,
   stats: { orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, // per la guida
