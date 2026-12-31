@@ -7,7 +7,9 @@ import { LEVELS, rivals } from './levels.js';
 import * as libera from './libera.js';
 import { tribeOf } from './tribes.js';
 import { setTeamColor } from './render.js';
-import { STEPS } from './guide.js';
+import { STEPS, newsSteps } from './guide.js';
+import { NEWS } from './passi.js';
+import * as gruppi from './gruppi.js';
 import * as registro from './registro.js';
 import * as store from './save.js';
 import { Minimap, drawMapThumb } from './minimap.js';
@@ -173,7 +175,9 @@ function showBrief(L) {
       (T.length > 2 ? shortText(t.text) : t.text) +
       '</p></div>',
   ).join('');
-  $('briefMap').textContent = (L.rule ? L.rule + ' ' : '') + L.text;
+  const lands = G.sim && G.sim.soil.some((q) => q); // mappe con fango e boscaglia
+  $('briefMap').innerHTML =
+    (NEWS[G.level + 1] ? '<span class="new"><b>Novità: ' + NEWS[G.level + 1].name + '.</b> ' + NEWS[G.level + 1].why + '</span>' : '') + (L.rule ? L.rule + ' ' : '') + L.text + (lands ? '<br><span style="color:#fff">Fango:</span> le ruote affondano; zampe, cingoli e volanti no. <span style="color:#fff">Boscaglia:</span> nasconde e ripara dai colpi lontani.' : '');
   $('briefFoes').parentNode.classList.toggle('two', T.length > 1);
   $('briefFoes').parentNode.classList.toggle('three', T.length > 2);
   show('brief', true);
@@ -203,6 +207,8 @@ function startMatch(level, saved) {
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
+    rivals(L).forEach((q, i) => sim.ais[i + 1] && (sim.ais[i + 1].sly = q.sly)); // partite salvate prima di questa versione
+    G.groups = x.groups || gruppi.fresh();
     G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
     G.guide = x.guide || null;
     G.releaseAt = x.releaseAt === undefined ? -1 : x.releaseAt;
@@ -210,11 +216,13 @@ function startMatch(level, saved) {
   } else {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
-    sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
-    rivals(L).forEach(({ tribe, skill, keen }, i) => {
+    sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides, stage: L.free ? 0 : +params.get('stage') || G.level + 1 }); // stage: prove, per avere tutte le funzioni a qualsiasi livello
+    G.groups = gruppi.fresh();
+    rivals(L).forEach(({ tribe, skill, keen, sly }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         keen,
+        sly,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,
@@ -222,7 +230,9 @@ function startMatch(level, saved) {
     });
     if (params.has('auto')) sim.ais[0] = new AI(sim, 0, +params.get('auto') || 0.5, seed + 5); // prove: gioca da solo
     G.stats = { orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 };
-    G.guide = guided ? { step: 0, entered: false, base: null, probe: 0 } : null;
+    // dal livello 2 la guida spiega solo la novità del livello, e solo finché non lo si è vinto
+    const news = !L.free && !params.has('stage') && NEWS[G.level + 1] && (progress.won || 0) <= G.level && progress.unlocked <= G.level + 1 && !params.has('noguide');
+    G.guide = guided || news ? { step: 0, entered: false, base: null, probe: 0, news: news ? G.level + 1 : 0 } : null;
     G.releaseAt = -1;
     G.speed = 1;
   }
@@ -392,7 +402,7 @@ function gameEvents(events) {
       const go = { x: e.x, y: e.y };
       ping(e.x, e.y, '#7df0a8');
       if (e.type === 'laboratorio') {
-        note('Laboratorio pronto: toccalo per aprire l’albero dei potenziamenti', {
+        note('Laboratorio pronto: tocca Potenzia per scegliere', {
           good: true,
           go,
           ms: 9000,
@@ -440,6 +450,7 @@ function saveNow() {
     speed: G.speed,
     stats: G.stats,
     guide: G.guide,
+    groups: G.groups,
     gid: G.gid,
     releaseAt: G.releaseAt,
   });
@@ -590,8 +601,9 @@ function guideTick() {
   }
   const c = guideCtx;
   c.sim = G.sim;
-  let st = STEPS[g.step];
-  for (let guard = 0; st && guard < STEPS.length; guard++) {
+  const steps = g.news ? newsSteps(g.news) : STEPS;
+  let st = steps[g.step];
+  for (let guard = 0; st && guard < steps.length; guard++) {
     if (!g.entered) {
       g.entered = true;
       g.base = Object.assign({}, G.stats);
@@ -602,7 +614,7 @@ function guideTick() {
     if (!st.done(c)) break;
     g.step++;
     g.entered = false;
-    st = STEPS[g.step];
+    st = steps[g.step];
     snd.play('step');
   }
   if (!st) {
@@ -614,17 +626,17 @@ function guideTick() {
     guideHtml = html;
     $('guideText').innerHTML = html;
   }
-  $('guideN').textContent = g.step + 1 + '/' + STEPS.length;
+  $('guideN').textContent = g.news ? '!' : g.step + 1 + '/' + steps.length;
   show('guideOk', !!st.ok);
   show('guideSkip', !st.ok);
   show('guide', !G.designOpen && !G.menuOpen);
-  const q = st.btn ? st.btn(c) : null;
+  const q = st.btn && !G.menuOpen ? st.btn(c) : null;
   setPulse(q ? document.querySelector(q) : null);
   R.guideRing = st.world ? st.world(c) : null;
 }
 function endGuide() {
+  if (!G.guide.news) prefs.guideDone = true;
   G.guide = null;
-  prefs.guideDone = true;
   store.savePrefs(prefs);
   guideHtml = '';
   if (G.sim.ais[1] && G.sim.ais[1].hold && G.releaseAt < 0) guideApi.releaseIn(60);
@@ -641,7 +653,7 @@ $('guideOk').addEventListener('click', () => {
 $('guideSkip').addEventListener('click', () => {
   snd.play('click');
   endGuide();
-  note('Guida chiusa. Il nemico resta tranquillo ancora per un minuto.', { key: 'guide', ms: 4500 });
+  if (G.sim.ais[1] && G.sim.ais[1].tiny) note('Guida chiusa. Il nemico resta tranquillo ancora per un minuto.', { key: 'guide', ms: 4500 });
 });
 
 // ---------------------------------------------------------------- pulsanti del gioco
@@ -986,6 +998,7 @@ if (params.has('level')) startMatch(+params.get('level') - 1); // prove: entra s
 
 // accesso per le prove automatiche e per lo strumento di pubblicazione
 window.__pm = {
+  resetHud,
   G,
   R,
   snd,

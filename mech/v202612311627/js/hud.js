@@ -17,6 +17,7 @@ import {
   isTurret,
 } from './sim.js';
 import { TURRET_UP, HQ_UP, RESEARCH } from './albero.js';
+import * as gruppi from './gruppi.js';
 import { openTree, closeTree, renderTree } from './tree.js';
 import { WEAPON_COLORS } from './gfx.js';
 import { $, G, R, snd, ME, hooks, root, jump, ping, note, thumb, fmtTime, css, icon, GEM } from './app.js';
@@ -55,6 +56,7 @@ let prodSig = '',
 export function resetHud() {
   prodSig = '';
   selSig = '';
+  gruppi.reset();
   renderBuildMenu();
   closeBuildMenu();
   $('capInfo').classList.add('hidden');
@@ -73,6 +75,7 @@ export function updateHud() {
   renderTree();
   updateProd();
   updateSel();
+  gruppi.render();
   updateBuildMenu();
   if (G.placing) updatePlacing();
   const busy = !!G.placing || G.designOpen;
@@ -125,7 +128,7 @@ function updateProd() {
     if (refs.length) h += card('harv', thumb('harv', ''), 'Raccoglitore', HARV.cost, '');
     // un solo modello di mech: quello scelto nei due alberi
     if (fabs.length) h += card('mech', thumb('mech', m.ch, m.wp), designName(m.ch, m.wp), D.cost, css(WEAPON_COLORS[m.wp]));
-    h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="ring"><b></b></div><div class="name">Potenzia</div></div>';
+    if (sim.can('laboratorio')) h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="ring"><b></b></div><div class="name">Potenzia</div></div>';
     bar.innerHTML = h;
   }
   // code e avanzamento
@@ -303,6 +306,7 @@ function buildingPanel(b) {
     const needLab = nx && nx.lab && !sim.hasBuilding(ME, 'laboratorio'),
       poor = nx && sim.teams[ME].money < nx.cost;
     if (!b.up && !nx) sub += '<br>Potenziata al massimo.';
+    else if (!b.up && !sim.can('torri')) sub += '';
     else if (!b.up && needLab) sub += '<br>Per potenziarla ancora serve il laboratorio.';
     else if (!b.up) {
       sub += '<br>Potenzia, a scelta:' + GEM + nx.cost;
@@ -322,7 +326,7 @@ function buildingPanel(b) {
     if (done.length) body = '<ul class="unl">' + done.slice(-4).map((k) => '<li>' + RESEARCH[k].name + '</li>').join('') + '</ul>';
     if (b.done) main = btn('tree', 'up', 'Alberi', 'gold');
     sig += 'r' + done.length + !!b.res;
-  } else if (b.type === 'fabbrica' && b.done) {
+  } else if (b.type === 'fabbrica' && b.done && sim.can('bandiera')) {
     main = btn('flag', 'flag', 'Bandiera', 'gold');
     if (G.sim.countBuildings(ME, 'fabbrica', true) > 1) {
       // con più fabbriche si sceglie: una bandiera per tutte o una tutta sua
@@ -354,8 +358,8 @@ function buildingPanel(b) {
       keys = Object.keys(HQ_UP);
     if (b.up) sub += '<br>' + HQ_UP[b.up.key].name + ': ' + Math.floor((b.up.t / b.up.time) * 100) + '%';
     else sub += '<br>' + (H.cloak ? { nascosto: '<b class="cy">Nascosto: i nemici non lo vedono.</b>', spara: '<b class="rd">Scoperto: sta sparando.</b>', vicino: '<b class="rd">Scoperto: c’è un nemico vicino.</b>' }[sim.hqCloak(b)] || '' : 'Se cade, la partita è persa.');
-    sub += '<br>Danni/s <b>' + Math.round(H.gun.dmg / H.gun.cd) + '</b> · Gittata <b>' + String(H.gun.range).replace('.', ',') + '</b>';
-    body =
+    sub += '<br>Danni/s <b>' + Math.round(sim.hqGun(b).dmg / H.gun.cd) + '</b> · Gittata <b>' + String(H.gun.range).replace('.', ',') + '</b>';
+    if (sim.can('sede')) body =
       '<div class="hqup">' +
       keys
         .map((k) => {
@@ -553,7 +557,7 @@ $('selinfo').addEventListener('click', (e) => {
 
 // ---------------------------------------------------------------- menu degli edifici
 function renderBuildMenu() {
-  $('buildmenu').innerHTML = B_KEYS.map(
+  $('buildmenu').innerHTML = B_KEYS.filter((k) => !G.sim || G.sim.can(k)).map(
     (k) =>
       '<div class="btn bbtn" data-t="' +
       k +
@@ -738,6 +742,7 @@ $('placeNo').addEventListener('click', () => {
   updateHud();
 });
 
+gruppi.onChange(updateHud);
 hooks.startPlacing = startPlacing;
 hooks.updateHud = updateHud;
 export { selected, mine };

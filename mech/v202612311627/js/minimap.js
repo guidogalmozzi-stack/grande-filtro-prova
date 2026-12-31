@@ -56,6 +56,8 @@ function terrain(ctx, m, look, vis, explored, ore) {
         r = g[0];
         gg = g[1];
         b = g[2];
+        const so = m.soil[c];
+        if (so) [r, gg, b] = so === 1 ? [r * 0.45 + 28, gg * 0.42 + 18, b * 0.4 + 10] : [r * 0.45 + 18, gg * 0.6 + 42, b * 0.4 + 14];
         if (m.hgt[c] >= 1) {
           r = r * 1.18 + 14;
           gg = gg * 1.18 + 14;

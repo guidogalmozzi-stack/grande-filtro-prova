@@ -612,6 +612,7 @@ function finishMap(m, N, t, homes, c) {
   m.bases = homes.map((h) => ({ gx: Math.round(h.x - 2), gy: Math.round(h.y - 2) }));
   m.refs = c.refs;
   m.doors = t.doors;
+  m.areas = { homes: t.homes, Z: t.Z, zone: t.zone }; // per i terreni speciali (zone.js)
   m.reach = walkFrom(m, N, t.homes[0].x, t.homes[0].y).map((d) => (d >= 0 ? 1 : 0)); // celle raggiungibili a piedi
   m.bad = c.bad;
   return m;

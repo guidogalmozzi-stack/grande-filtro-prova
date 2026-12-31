@@ -1081,6 +1081,23 @@ export function groundMacroTexture(map) {
       if (cx >= 0 && cy >= 0 && cx < N && cy < N) up[py * S + px] = Math.min(1, map.hgt[cy * N + cx] / 2);
     }
   up = blur(up, 3);
+  // fango scuro e boscaglia verde (zone.js)
+  let mud = new Float32Array(S * S),
+    bush = new Float32Array(S * S);
+  const soils = map.soil && map.soil.some((q) => q);
+  if (soils) {
+    for (let py = 0; py < S; py++)
+      for (let px = 0; px < S; px++) {
+        const cx = Math.floor(px / k - GROUND_MARGIN),
+          cy = Math.floor(py / k - GROUND_MARGIN);
+        if (cx < 0 || cy < 0 || cx >= N || cy >= N) continue;
+        const q = map.soil[cy * N + cx];
+        if (q === 1) mud[py * S + px] = 1;
+        else if (q === 2) bush[py * S + px] = 1;
+      }
+    mud = blur(mud, 2);
+    bush = blur(bush, 2);
+  }
   for (let i = 0; i < S * S; i++) {
     const a = Math.min(1, m[i] * 1.5) * 0.5;
     d[i * 4] *= 1 - a;
@@ -1091,6 +1108,10 @@ export function groundMacroTexture(map) {
     d[i * 4] += ((lava ? 70 : 205) - d[i * 4]) * w * 0.7;
     d[i * 4 + 1] += ((lava ? 40 : 176) - d[i * 4 + 1]) * w * 0.7;
     d[i * 4 + 2] += ((lava ? 36 : 140) - d[i * 4 + 2]) * w * 0.7;
+    if (!soils) continue;
+    const f = mud[i] * 0.88,
+      v = bush[i] * 0.7;
+    for (let c = 0; c < 3; c++) d[i * 4 + c] += ([62, 46, 34][c] - d[i * 4 + c]) * f + ([66, 96, 48][c] - d[i * 4 + c]) * v;
   }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);

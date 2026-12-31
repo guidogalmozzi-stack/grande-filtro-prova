@@ -227,6 +227,9 @@ function plan(where, turns, links, ore, opts = {}) {
 const turnAll = (cs, turns, turn, at) => [...new Set([...cs].flatMap((c) => [...Array(turns).keys()].map((n) => turn(at(c), n))))];
 const M = (name, size, look, gen) => ({ name, size, look: { ...L[look], theme: look }, gen });
 
+// mappe grandi: hanno anche fango e boscaglia (zone.js)
+const G = (...a) => ({ ...M(...a), zone: true });
+
 export const MORE_MAPS = {
   // ======================== 4-10: una lezione per mappa
   // Due ponti alle estremità: ognuno ha una testa di ponte vicina a casa e una lontana. Chi tiene il suo ponte può attaccare dall'altro.
@@ -295,38 +298,38 @@ export const MORE_MAPS = {
   // Labirinto a due: vicoli lunghi, una gola al centro e una strada alternativa per ogni angolo. Le torrette nelle svolte valgono doppio.
   dedalo: M('Il dedalo', 126, 'viola', plan('cinque', 2, "A+e e-j j'k k-f f'a a-b b-g g'm j-p p-u u'v v-q q'k c-h", 'u4 a2.4 q3 m3.5 e1.8 b2?', { seme: 34 })),
   // Città d'acqua: canali incrociati e un ponte per ogni strada. Gli alleati sono vicini ma divisi: aiutarsi costa tempo.
-  canali: M('Canali incrociati', 126, 'sabbia', plan('cinque4', 2, 'A:a a=b b=c c:B A=e e=j B=i i=o a=f b=g f=g g=h c=h f=k h=n k=m j=k', 'b2.4 g2.8 m4 j2.6 a1.8 c1.8', { seme: 35, mosso: 0.15, muro: WATER })),
+  canali: G('Canali incrociati', 126, 'sabbia', plan('cinque4', 2, 'A:a a=b b=c c:B A=e e=j B=i i=o a=f b=g f=g g=h c=h f=k h=n k=m j=k', 'b2.4 g2.8 m4 j2.6 a1.8 c1.8', { seme: 35, mosso: 0.15, muro: WATER })),
   // Una ruota: il bordo è lungo e sicuro, i raggi corti e stretti. Dal mozzo si arriva ovunque in poco tempo.
-  ruota: M('La ruota', 126, 'autunno', plan('cinque4', 4, "A+a a-b b-c b'g g-m a'f f:g g:h", 'm5 b3 f2.4 a1.6', { seme: 36, muro: WOOD })),
+  ruota: G('La ruota', 126, 'autunno', plan('cinque4', 4, "A+a a-b b-c b'g g-m a'f f:g g:h", 'm5 b3 f2.4 a1.6', { seme: 36, muro: WOOD })),
   // Labirinto di lava a tre: ponti e gole alternati, e il centro che unisce tutto.
-  lava: M('Dedalo di lava', 126, 'vulcano', plan('triplo', 3, "A+a A-s a'b b=c a-h h=g g-m h'i i-b", 'm4.5 b3 i2.6 a1.8 s1.6', { seme: 37 })),
+  lava: G('Dedalo di lava', 126, 'vulcano', plan('triplo', 3, "A+a A-s a'b b=c a-h h=g g-m h'i i-b", 'm4.5 b3 i2.6 a1.8 s1.6', { seme: 37 })),
   // Cinque terrazze: la battaglia si vince salendo. Ogni squadra ne ha due vicine, la quinta è di chi arriva prima.
-  terrazze: M('Le terrazze', 128, 'prato', plan('cinque4', 2, 'A:a a-b b-c c:B A:e B:i a-f c-h e:f h:i f+g g+h g-m e-j i-o j+k k:m b-g', 'f2.4 h2.4 m3.5 b2.6 j2.6 a1.6 c1.6', { seme: 38, mosso: 0.12, alture: 'fhm' })),
+  terrazze: G('Le terrazze', 128, 'prato', plan('cinque4', 2, 'A:a a-b b-c c:B A:e B:i a-f c-h e:f h:i f+g g+h g-m e-j i-o j+k k:m b-g', 'f2.4 h2.4 m3.5 b2.6 j2.6 a1.6 c1.6', { seme: 38, mosso: 0.12, alture: 'fhm' })),
   // Venticinque isole. Chi vola e chi nuota è a casa; gli altri devono scegliere quali ponti lasciare al nemico.
-  quattroisole: M('Il mare dei quattro', 130, 'sabbia', plan('cinque4', 4, 'A=a a=b b=c a=f f=g g=m', 'b3 f2.4 m4.5 a1.8', { seme: 39, muro: WATER })),
+  quattroisole: G('Il mare dei quattro', 130, 'sabbia', plan('cinque4', 4, 'A=a a=b b=c a=f f=g g=m', 'b3 f2.4 m4.5 a1.8', { seme: 39, muro: WATER })),
   // Labirinto a squadre: ogni alleato ha il suo corridoio verso un nemico diverso, e una sola stanza li unisce al centro.
-  granlabirinto: M('Il grande dedalo', 130, 'viola', plan('cinque4', 2, "A+a a-b b-c c+B A-e e'f f-k k'j j-p B-i b'g g-h g'm k-m", 'j3 g3 m4 b2.4 a1.6 f1.8 h1.8? c1.6', { seme: 40 })),
+  granlabirinto: G('Il grande dedalo', 130, 'viola', plan('cinque4', 2, "A+a a-b b-c c+B A-e e'f f-k k'j j-p B-i b'g g-h g'm k-m", 'j3 g3 m4 b2.4 a1.6 f1.8 h1.8? c1.6', { seme: 40 })),
   // ======================== 41-50: le mappe grandi
   // Quasi solo gole: gli eserciti non passano interi. Contano la gittata, le pareti e il momento giusto.
-  gelo: M('Gole di ghiaccio', 131, 'neve', plan('cinque', 2, "A+a A+e a'b b-c c'd d-i i'h h-n a-f f'g g-m e'j j-p f-k j-k", 'd4 m4 g2.4 j2.4 a1.8 h2?', { seme: 41, spessore: 2.4 })),
+  gelo: G('Gole di ghiaccio', 131, 'neve', plan('cinque', 2, "A+a A+e a'b b-c c'd d-i i'h h-n a-f f'g g-m e'j j-p f-k j-k", 'd4 m4 g2.4 j2.4 a1.8 h2?', { seme: 41, spessore: 2.4 })),
   // Due fiumi in croce: quattro quadranti sicuri, e tutte le ricchezze sui ponti.
-  crocevia: M('Il crocevia', 132, 'prato', plan('cinque4', 4, 'A:a A:e a:f e:f a=b b=c f=g g=h g=m', 'b3 g2.4 m4.5 f1.8 a1.6', { seme: 42, muro: WATER })),
+  crocevia: G('Il crocevia', 132, 'prato', plan('cinque4', 4, 'A:a A:e a:f e:f a=b b=c f=g g=h g=m', 'b3 g2.4 m4.5 f1.8 a1.6', { seme: 42, muro: WATER })),
   // Una palude senza strade maestre: tante passerelle, e ogni alleato può essere tagliato fuori.
-  acquitrino: M('Palude senza strade', 134, 'palude', plan('cinque4', 2, "A+a a-b b-c c+B A-e B-i e%f f-g g-h h%i b'g a-f c-h f=k k%j h=n n%o k=m e=j i=o", 'b2.4 g2.8 m4 j3 a1.6 c1.6', { seme: 43, muro: WATER, sassi: [WATER, WOOD] })),
+  acquitrino: G('Palude senza strade', 134, 'palude', plan('cinque4', 2, "A+a a-b b-c c+B A-e B-i e%f f-g g-h h%i b'g a-f c-h f=k k%j h=n n%o k=m e=j i=o", 'b2.4 g2.8 m4 j3 a1.6 c1.6', { seme: 43, muro: WATER, sassi: [WATER, WOOD] })),
   // Corridoi di basalto a tre: l'anello interno è spezzato, per cambiare corridoio si passa sempre da una miniera.
-  basalto: M('Corridoi di basalto', 134, 'vulcano', plan('triplo', 3, "A+a A+s a-b b'c A-g g'h h-i i'b g'm h=a", 'b3 i3 m5 h2 a1.6', { seme: 44 })),
+  basalto: G('Corridoi di basalto', 134, 'vulcano', plan('triplo', 3, "A+a A+s a-b b'c A-g g'h h-i i'b g'm h=a", 'b3 i3 m5 h2 a1.6', { seme: 44 })),
   // Quattro bracci a spirale: da casa al centro c'è una strada lunga e tranquilla, ma ognuno ha la porta sul retro del vicino.
-  spirale: M('La spirale', 136, 'viola', plan('cinque4', 4, "A+a a-b b-c c-h h-n n'm c'B b'g", 'c2.6 h3 m6 a1.8 b1.8?', { seme: 45 })),
+  spirale: G('La spirale', 136, 'viola', plan('cinque4', 4, "A+a a-b b-c c-h h-n n'm c'B b'g", 'c2.6 h3 m6 a1.8 b1.8?', { seme: 45 })),
   // Due muraglie e una terra di nessuno in mezzo: prima si apre la propria porta, poi si bussa a quella degli altri.
-  muraglie: M('La doppia muraglia', 138, 'neve', plan('sei4', 2, "A+a a:b b:c c:d d+B A+e e:f f:g g:h h:i i:j j+B a-f d-i b-g c-h f'l i'o k:l l:m m:n n:o o:p k+q m+s", 'b2.2 g2.4 k3 m4 a1.6 d1.6 h2.4?', { seme: 46, spessore: 2.5 })),
+  muraglie: G('La doppia muraglia', 138, 'neve', plan('sei4', 2, "A+a a:b b:c c:d d+B A+e e:f f:g g:h h:i i:j j+B a-f d-i b-g c-h f'l i'o k:l l:m m:n n:o o:p k+q m+s", 'b2.2 g2.4 k3 m4 a1.6 d1.6 h2.4?', { seme: 46, spessore: 2.5 })),
   // Un bosco enorme fatto di radure e sentieri: chi esplora per primo sceglie dove combattere.
-  boscoeterno: M('Il bosco eterno', 140, 'autunno', plan('sei4', 4, "A+a A'e a-b b-c c'd b-g g-m g'h h-n m:n a'f", 'f3 b2 h2.6 m3.2 d2.4? a1.6', { seme: 47, muro: WOOD })),
+  boscoeterno: G('Il bosco eterno', 140, 'autunno', plan('sei4', 4, "A+a A'e a-b b-c c'd b-g g-m g'h h-n m:n a'f", 'f3 b2 h2.6 m3.2 d2.4? a1.6', { seme: 47, muro: WOOD })),
   // Fiumi che si intrecciano: il fronte non è una linea, e ogni ponte ne protegge o ne scopre un altro.
-  intreccio: M('Fiumi intrecciati', 142, 'prato', plan('sei4', 2, 'A:a a+b b=c c+d d:B A+e e:f f+g g=h h+i i:j j+B f=l i=o k+l l=m m+n n=o o+p k=q m=s', 'b2.2 h2.2 l2.6 m4 o2.6 k2 a1.6 d1.6', { seme: 48, muro: WATER })),
+  intreccio: G('Fiumi intrecciati', 142, 'prato', plan('sei4', 2, 'A:a a+b b=c c+d d:B A+e e:f f+g g=h h+i i:j j+B f=l i=o k+l l=m m+n n=o o+p k=q m=s', 'b2.2 h2.2 l2.6 m4 o2.6 k2 a1.6 d1.6', { seme: 48, muro: WATER })),
   // L'ultimo labirinto: due ingressi per ogni base, vicoli ciechi ricchi e un cuore aperto da dove si arriva a tutti.
-  ultimodedalo: M('L’ultimo dedalo', 144, 'vulcano', plan('sei4', 4, "A+a a-b b'c c-d c-h h'g g-m a-f f'g m:n", 'd3 f2.6 h2.4 m4 a1.6', { seme: 49 })),
+  ultimodedalo: G('L’ultimo dedalo', 144, 'vulcano', plan('sei4', 4, "A+a a-b b'c c-d c-h h'g g-m a-f f'g m:n", 'd3 f2.6 h2.4 m4 a1.6', { seme: 49 })),
   // La mappa più grande: tre basi nemiche, un anello di strade e un cuore ricchissimo. Si vince scegliendo l'ordine in cui batterle.
-  cuoretutto: M('Il cuore di tutto', 148, 'viola', plan('sei4', 4, "A+a a-b b-c c-d a-f f-g g-h g'm m:n d-B", 'm4.5 b2.6 g2.4 f2 a1.6', { seme: 50 })),
+  cuoretutto: G('Il cuore di tutto', 148, 'viola', plan('sei4', 4, "A+a a-b b-c c-d a-f f-g g-h g'm m:n d-B", 'm4.5 b2.6 g2.4 f2 a1.6', { seme: 50 })),
 };
 
 // ---------------------------------------------------------------- campo libero: ogni partita un terreno nuovo

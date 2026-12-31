@@ -7,16 +7,11 @@
 //   ok    = true se il passo si chiude con il pulsante Ok
 // c è il contesto dato da main.js: { G, sim, ME, base (contatori all'inizio del passo), api }.
 
+import { NEWS } from './passi.js';
+
 const mechs = (c) => c.sim.units.filter((u) => u.team === c.ME && u.kind === 'mech');
 const mine = (c, type, all) =>
   c.sim.buildings.filter((b) => b.team === c.ME && b.type === type && (all || b.done));
-const selB = (c) => {
-  for (const id of c.G.sel) {
-    const e = c.sim.byId.get(id);
-    if (e && e.isB) return e;
-  }
-  return null;
-};
 const ring = (e, size) => (e ? { x: e.x, y: e.y, size } : null);
 
 // passo "costruisci un edificio": il testo segue ciò che il giocatore sta facendo
@@ -55,19 +50,11 @@ export const STEPS = [
     done: (c) => !mechs(c).length || c.G.stats.orders > c.base.orders,
   },
   {
-    text: 'Il cobalto, le colonne blu, è la tua ricchezza: il raccoglitore lo porta da solo alla raffineria. <b>Tocca la raffineria</b>.',
     enter: (c) => {
       const b = mine(c, 'raffineria')[0];
       if (b) c.api.jump(b.x, b.y);
     },
-    world: (c) => ring(mine(c, 'raffineria')[0], 4.6),
-    done: (c) => {
-      const b = selB(c);
-      return !mine(c, 'raffineria').length || (b && b.type === 'raffineria');
-    },
-  },
-  {
-    text: 'Con due raccoglitori incassi il doppio. Tocca <b>Raccoglitore</b>, in basso, per comprarne un altro.',
+    text: 'Il cobalto, le colonne blu, è la tua ricchezza. Tocca <b>Raccoglitore</b>, in basso: con due incassi il doppio.',
     btn: () => '.pbtn[data-k=harv]',
     done: (c) => c.sim.harvCount(c.ME) >= 2 || !mine(c, 'raffineria').length,
   },
@@ -81,23 +68,6 @@ export const STEPS = [
     done: (c) => c.sim.teams[c.ME].stats.built > 0 || c.sim.capUsed(c.ME) > mechs(c).length,
   },
   {
-    text: (c) => {
-      const b = selB(c);
-      if (c.G.flagMode) return 'Ora <b>tocca il terreno</b> nel punto dove vuoi radunare i mech nuovi.';
-      if (b && b.type === 'fabbrica') return 'Tocca <b>Bandiera</b> nel riquadro a sinistra.';
-      return 'I mech nuovi vanno alla bandiera della fabbrica. Per spostarla <b>tocca la fabbrica</b>.';
-    },
-    btn: (c) => {
-      const b = selB(c);
-      return b && b.type === 'fabbrica' && !c.G.flagMode ? '#selinfo [data-a=flag]' : null;
-    },
-    world: (c) => {
-      const b = selB(c);
-      return b && b.type === 'fabbrica' ? null : ring(mine(c, 'fabbrica')[0], 4.6);
-    },
-    done: (c) => c.G.stats.rally > c.base.rally || !mine(c, 'fabbrica', true).length,
-  },
-  {
     text: (c) =>
       'Costruisci altri mech fino ad averne <b>almeno 3</b> (ne hai ' +
       mechs(c).length +
@@ -107,7 +77,7 @@ export const STEPS = [
     done: (c) => mechs(c).length >= 3,
   },
   {
-    text: 'Tocca <b>Tutti</b> per selezionare tutti i tuoi mech, ovunque siano. Per sceglierne solo alcuni: tieni premuto sul terreno e trascina un riquadro.',
+    text: 'Tocca <b>Tutti</b> per selezionare tutti i tuoi mech, ovunque siano.',
     btn: () => '#allBtn',
     done: (c) => c.G.stats.selAll > c.base.selAll,
   },
@@ -121,30 +91,18 @@ export const STEPS = [
     done: (c) => c.G.stats.attacks > c.base.attacks || c.api.probeGone(),
   },
   {
-    text: 'Ben fatto. Ora richiamali: <b>tocca un punto vicino alla tua base</b>. Obbediscono subito, anche in mezzo a uno scontro.',
-    done: (c) => c.G.stats.orders > c.base.orders,
-  },
-  Object.assign(
-    buildStep(
-      'torretta',
-      'Torretta',
-      'Fra poco il nemico attaccherà: difendi la base con una torretta. Il cerchio mostra fin dove spara.',
-      220,
-    ),
-    {
-      enter: (c) => c.api.releaseIn(150),
+    text: "Ora tocca a te: distruggi il <b>quartier generale</b> nemico, dall'altra parte della mappa. Costruisci <b>10 mech</b>, tocca <b>Tutti</b> e mandali all'attacco.",
+    enter: (c) => {
+      c.api.showEnemySide();
+      c.api.releaseIn(100);
     },
-  ),
-  {
-    text: 'Toccando la torretta puoi <b>potenziarla</b> scegliendo gittata, cadenza o corazza. Per avere mech più forti tocca <b>Potenzia</b>: serve un laboratorio, poi scegli arma e telaio, a tempo fermo. Pagando puoi anche tornare indietro.',
-    enter: (c) => c.api.releaseIn(25),
-    ok: true,
-    done: () => false,
-  },
-  {
-    text: "Ora tocca a te: distruggi il <b>quartier generale</b> nemico, dall'altra parte della mappa. Prima migliora arma e telaio con <b>Potenzia</b>, poi seleziona <b>Tutti</b> e attacca con almeno 10 mech.",
-    enter: (c) => c.api.showEnemySide(),
     ok: true,
     done: () => false,
   },
 ];
+
+// Dal livello 2 al 10: un solo riquadro, con la novità del livello
+export const newsSteps = (n) => {
+  const W = NEWS[n];
+  return [{ text: W.how, btn: () => W.btn, ok: true, done: (c) => W.done(c.sim, c.ME) }];
+};

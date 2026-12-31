@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612311553/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612311627/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612311553/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612311627/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612311553/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612311627/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612311553/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612311627/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612311553/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612311627/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -93,6 +93,20 @@
   #topright .row { display: flex; gap: 7px; }
   .sidebtn { flex-direction: column; gap: 1px; width: 52px; height: 50px; padding: 0; font: 600 13px/1 var(--title); }
   .sidebtn svg.i { width: 22px; height: 22px; }
+  #groups { display: flex; gap: 5px; border-radius: 11px; }
+  #groups .btn { flex-direction: column; gap: 3px; width: 38px; min-width: 0; height: 50px; padding: 0; }
+  #groups b { font: 700 20px/1 var(--title); }
+  #groups small { font: 600 13px/1 var(--title); color: #d5e6f5; }
+  #groups .grp { border-color: var(--c); }
+  #groups .grp b { color: var(--c); }
+  #groups .grp.on { background: var(--c); border-color: #fff; }
+  #groups .grp.on b, #groups .grp.on small { color: #10202c; }
+  #groups .gdiv.gold { width: 48px; }
+  #topstack.side { right: calc(var(--sr) + 202px); }
+  #topstack.down, #topstack.side:has(#pausebanner:not(.hidden)) { top: calc(120px + var(--st)); right: calc(var(--sr) + 68px); }
+  /* con l'elenco degli edifici aperto i gruppi non servono: si lascia posto agli avvisi */
+  #hud:has(#buildmenu:not(.hidden)) #groups { visibility: hidden; }
+  #hud:has(#buildmenu:not(.hidden)) #topstack.down { top: calc(60px + var(--st)); }
   #capInfo { position: absolute; left: 50%; top: calc(54px + var(--st)); transform: translateX(-50%); width: 300px;
     padding: 10px 14px 12px; font: 400 13px/1.4 var(--text); z-index: 3; }
   #capInfo b { font: 700 18px/1.2 var(--title); display: block; margin-bottom: 3px; }
@@ -298,6 +312,8 @@
   .lvl .foe i { display: inline-block; width: 9px; height: 9px; border-radius: 5px; margin: 0 5px 0 0; }
   svg.flip { transform: scaleX(-1); }
   #brief .card { width: min(470px, 100%); padding: 14px 24px 16px; }
+  #brief .new { display: block; margin: 0 0 7px; padding: 6px 12px; border-radius: 10px; color: #ffeec2; background: rgba(255, 201, 74, 0.14); border: 1.5px solid rgba(255, 201, 74, 0.6); }
+  #brief .new b { color: var(--gold); }
   #brief .tag { margin: 0 0 8px; }
   #brief h2 { font-size: 32px; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
   #brief b { display: block; font: 600 17px/1.2 var(--title); margin: 3px 0 6px; }
@@ -374,15 +390,17 @@
   #tInfo .pro::before { content: "+"; }
   #tInfo .con { color: #ffc4b8; }
   #tInfo .con::before { content: "−"; }
-  #tBars .stat { grid-template-columns: 52px 1fr 34px; margin-top: 4px; }
+  #tCmp { font: 600 12.5px/1 var(--title); color: var(--dim); margin: 4px 0 1px; }
+  #tBars .stat { grid-template-columns: 50px 1fr 32px 36px; margin-top: 5px; }
+  #tBars .stat i { height: 8px; }
   #tBars .stat i b { background: var(--gold); }
-  #tPrice { margin: 6px 0 5px; font: 700 15px/1 var(--title); display: flex; align-items: center; }
-  #tPrice .gem, #tPrice svg { margin-left: 6px; }
-  #tPrice em { font-style: normal; color: var(--dim); margin-left: 5px; }
-  #tBuy { height: 42px; font-size: 18px; flex: none; }
-  #tNow { margin-top: 7px; display: flex; gap: 8px; align-items: center; font: 400 11.5px/1.2 var(--text); color: #c6d6e4; min-height: 42px; }
-  #tNow img { width: 42px; height: 42px; flex: none; }
-  #tNow b { display: block; font: 700 13.5px/1.1 var(--title); color: var(--txt); }
+  #tBars .stat i u { height: 100%; }
+  #tBars .stat i u.up { background: #4fc8ff; }
+  #tBars .stat i u.dn { background: #ff5540; }
+  #tBars em { font: 700 13.5px/1 var(--title); text-align: right; color: var(--dim); }
+  #tBars em.up { color: #6fd2ff; }
+  #tBars em.dn { color: #ff8a78; }
+  #tBuy { height: 42px; font-size: 18px; flex: none; margin-top: 8px; }
   #selinfo .hqup { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 7px; }
   #selinfo .hqup .btn.pick { font-size: 14px; padding: 0 1px; min-width: 0; height: 48px; }
   #selinfo .hqup .gem { margin: -2px 2px 0 0; width: 11px; height: 11px; }
@@ -403,6 +421,11 @@
   #hud.bsel .pbtn { visibility: hidden; }
   /* schermi bassi */
   @media (max-height: 380px) {
+    #tInfo { margin-top: 6px; }
+    #tInfo p { margin-top: 2px; line-height: 1.16; }
+    #tBars .stat { margin-top: 3px; }
+    #tCmp { margin-top: 2px; }
+    #tBuy { height: 38px; margin-top: 6px; }
     .lab { margin: 0 0 3px; }
     .opt { height: 38px; }
     .opt b { font-size: 14.5px; }
@@ -473,7 +496,7 @@
         <div class="btn icon" id="speedBtn" aria-label="Velocità">1×</div>
         <div class="btn icon" id="pauseBtn" aria-label="Pausa e menu"><svg class="i"><use id="pauseIco" href="#i-pause"/></svg></div>
       </div>
-      <div class="btn sidebtn" id="allBtn" aria-label="Seleziona tutti i mech"><svg class="i"><use href="#i-all"/></svg>Tutti</div>
+      <div class="row"><div id="groups" class="hidden"></div><div class="btn sidebtn" id="allBtn" aria-label="Seleziona tutti i mech"><svg class="i"><use href="#i-all"/></svg>Tutti</div></div>
       <div class="btn sidebtn" id="homeBtn" aria-label="Torna alla base"><svg class="i"><use href="#i-home"/></svg>Base</div>
     </div>
     <div id="selinfo" class="panel hidden"></div>
@@ -499,9 +522,8 @@
       <div id="tGraph"></div>
       <div id="tside">
         <div id="thead"><div id="tTabs"><div class="btn" data-b="a">Arma</div><div class="btn" data-b="v">Telaio</div></div><div class="btn icon" id="tClose" aria-label="Chiudi"><svg class="i"><use href="#i-x"/></svg></div></div>
-        <div id="tInfo"></div><div id="tBars"></div><div id="tPrice"></div>
+        <div id="tInfo"></div><div id="tCmp"></div><div id="tBars"></div>
         <div class="btn gold" id="tBuy"></div>
-        <div id="tNow"></div>
       </div>
     </div>
   </div>
@@ -592,10 +614,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612311553/js/main.js"></script>
+<script type="module" src="v202612311627/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612311553";
+  const mine = "202612311627";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;

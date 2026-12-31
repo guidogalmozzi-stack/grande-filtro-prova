@@ -4,6 +4,7 @@
 
 import { MORE_MAPS, FREE, freeMap } from './mappe.js';
 import { generate } from './genera.js';
+import { spread } from './zone.js';
 
 // Lato della mappa in celle. Ogni mappa ha il suo: buildMap() lo imposta, e chi importa N vede sempre quello attuale.
 export let N = 72;
@@ -247,6 +248,7 @@ export function buildMap(id, seed = 1) {
   m.n = N;
   m.look = def.look;
   m.bases = m.bases || bases();
+  m.soil = def.zone || free ? spread(m, N) : new Uint8Array(N * N);
   m.refs = m.refs || refs();
   return m;
 }
