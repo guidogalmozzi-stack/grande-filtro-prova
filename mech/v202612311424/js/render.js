@@ -202,6 +202,15 @@ export class Renderer {
 
     this._gridTextures();
     this.matFx = this._material('fx'); // pezzi con colore di squadra e parti luminose
+    // vetro azzurro del quartier generale nascosto: prima si segna la profondità, poi si disegna solo la faccia davanti
+    this.shared.uCloak = { value: 0 };
+    this.matCloak = this._material('cloak');
+    this.matCloak.transparent = true;
+    this.matCloak.depthWrite = false;
+    this.matCloak.depthFunc = THREE.LessEqualDepth;
+    this.matCloakZ = this._material('cloak');
+    this.matCloakZ.transparent = true;
+    this.matCloakZ.colorWrite = false;
     this.matPlain = this._material('plain'); // detriti
     this.matRock = this._material('plain'); // rocce (prendono la tinta della mappa)
     this.matWater = this._material('water');
@@ -258,7 +267,8 @@ export class Renderer {
   }
   _patch(m, kind) {
     const shared = this.shared,
-      fx = kind === 'fx',
+      cloak = kind === 'cloak',
+      fx = kind === 'fx' || cloak,
       ground = kind === 'ground',
       water = kind === 'water';
     m.onBeforeCompile = (sh) => {
@@ -266,7 +276,8 @@ export class Renderer {
       sh.uniforms.uFogOn = shared.uFogOn;
       sh.uniforms.uN = shared.uN;
       sh.uniforms.uG = shared.uG;
-      if (water) sh.uniforms.uT = shared.uT;
+      if (water || cloak) sh.uniforms.uT = shared.uT;
+      if (cloak) sh.uniforms.uCloak = shared.uCloak;
       if (ground) {
         sh.uniforms.uMacro = shared.uMacro;
         sh.uniforms.uMask = shared.uMask;
@@ -275,6 +286,7 @@ export class Renderer {
       let v =
         'uniform float uN;\nuniform float uG;\nuniform sampler2D uFog;\nuniform float uFogOn;\nvarying vec2 vFogUv;\n' +
         (fx ? 'attribute vec2 aFx;\nvarying float vGlow;\n' : '') +
+        (cloak ? 'varying float vHigh;\n' : '') +
         (ground ? 'varying vec2 vMacroUv;\n' : '') +
         sh.vertexShader;
       if (fx)
@@ -285,6 +297,7 @@ export class Renderer {
       v = v.replace(
         '#include <project_vertex>',
         '#include <project_vertex>\n vec4 fwp = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n fwp = instanceMatrix * fwp;\n#endif\n fwp = modelMatrix * fwp;\n vFogUv = fwp.xz / uN;' +
+          (cloak ? '\n vHigh = fwp.y;' : '') +
           // dove non si è mai stati tutto è piatto: rocce e alture non devono spuntare dal nero
           '\n if (uFogOn > 0.5) { fwp.y *= smoothstep(0.02, 0.35, textureLod(uFog, vFogUv, 0.0).r);\n gl_Position = projectionMatrix * viewMatrix * fwp; }' +
           (ground
@@ -294,6 +307,7 @@ export class Renderer {
       let f =
         'uniform float uN;\nuniform float uT;\nuniform sampler2D uFog;\nuniform float uFogOn;\nvarying vec2 vFogUv;\n' +
         (fx ? 'varying float vGlow;\n' : '') +
+        (cloak ? 'uniform float uCloak;\nvarying float vHigh;\n' : '') +
         (ground
           ? 'uniform sampler2D uMacro;\nuniform sampler2D uMask;\nuniform float uMaskOn;\nvarying vec2 vMacroUv;\n'
           : '') +
@@ -329,6 +343,15 @@ export class Renderer {
           // mai esplorato: nero pieno, non si intuisce nemmeno la forma del terreno
           '  vec3 cU = vec3(0.0);',
           '  gl_FragColor.rgb = fv < 0.5 ? mix(cU, cE, fv * 2.0) : mix(cE, cV, fv * 2.0 - 1.0); }',
+          // nascosto: quasi trasparente e azzurro, con una riga di luce che sale
+          cloak
+            ? [
+                '{ float l = dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2));',
+                '  float band = smoothstep(0.86, 1.0, 1.0 - abs(fract(vHigh * 0.28 - uT * 0.35) - 0.5) * 2.0);',
+                '  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.0, 0.24, 0.4) + l * vec3(0.8, 1.25, 1.35) + band * 0.5, uCloak);',
+                '  gl_FragColor.a = mix(1.0, 0.42 + band * 0.35, uCloak); }',
+              ].join('\n')
+            : '',
           // mentre si costruisce: verde tenue dove si può, il resto in penombra
           ground
             ? [
@@ -405,6 +428,20 @@ export class Renderer {
         parts: M.parts.map((p) => new Inst(sc, p.geo, fx, 24)),
       };
     }
+    // le stesse forme del quartier generale, in versione nascosta
+    this.pC = {};
+    for (const t in this.bModels)
+      if (t.startsWith('centro')) {
+        const M = this.bModels[t],
+          pair = (geo) =>
+            [this.matCloakZ, this.matCloak].map((m, i) => {
+              const q = new Inst(sc, geo, m, 4, false);
+              q.mesh.renderOrder = 2 + i;
+              return q;
+            });
+        this.pC[t] = [M.body, ...M.parts.map((p) => p.geo)].map(pair);
+      }
+    this.eyes = this._eyeSprites();
     this.pProj = new Inst(sc, GFX.projectileGeometry(), fx, 64, false, false);
     this.pFlag = new Inst(sc, GFX.flagGeometry(), fx, 12);
     this.crystalGeo = GFX.crystalGeometry();
@@ -431,6 +468,52 @@ export class Renderer {
         life: 0,
         col: WHITE_LIN,
       });
+  }
+  // l'occhio sopra il quartier generale invisibile: barrato e azzurro se è nascosto, aperto e rosso se è scoperto
+  _eyeSprites() {
+    return [true, false].map((shut) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d'),
+        col = shut ? '#7fe9ff' : '#ff6a50';
+      g.fillStyle = 'rgba(8,16,28,0.82)';
+      g.beginPath();
+      g.arc(64, 64, 58, 0, 7);
+      g.fill();
+      g.strokeStyle = g.fillStyle = col;
+      g.lineWidth = 6;
+      g.stroke();
+      g.lineWidth = 8;
+      g.lineCap = g.lineJoin = 'round';
+      g.beginPath();
+      g.moveTo(26, 64);
+      g.quadraticCurveTo(64, 24, 102, 64);
+      g.quadraticCurveTo(64, 104, 26, 64);
+      g.closePath();
+      g.stroke();
+      g.beginPath();
+      g.arc(64, 64, 12, 0, 7);
+      g.fill();
+      if (shut) {
+        g.strokeStyle = '#0a1420';
+        g.lineWidth = 18;
+        for (let i = 0; i < 2; i++) {
+          g.beginPath();
+          g.moveTo(34, 96);
+          g.lineTo(94, 32);
+          g.stroke();
+          g.strokeStyle = col;
+          g.lineWidth = 8;
+        }
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, transparent: true }));
+      s.visible = false;
+      s.renderOrder = 20;
+      this.scene.add(s);
+      return s;
+    });
   }
   upperPool(ch, wp) {
     const k = ch + ':' + wp;
@@ -1689,6 +1772,8 @@ export class Renderer {
       this.pB[k].body.begin();
       for (const p of this.pB[k].parts) p.begin();
     }
+    for (const k in this.pC) for (const q of this.pC[k]) for (const p of q) p.begin();
+    for (const s of this.eyes) s.visible = false;
     this.pFlag.begin();
     const known = sim.teams[me].known;
     let commonFlag = false;
@@ -1717,7 +1802,28 @@ export class Renderer {
         cs = Math.cos(ry),
         sn = Math.sin(ry);
       mBase(_m1, b.x, yOff, b.y, ry);
-      P.body.add(_m1, col);
+      // il proprio quartier generale invisibile diventa di vetro finché i nemici non lo vedono
+      const cloak = b.team === me ? sim.hqCloak(b) : '';
+      if (b.team === me && b.type === 'centro') {
+        const want = cloak === 'nascosto' ? 1 : 0;
+        fxs.cloak = fxs.cloak === undefined ? want : fxs.cloak + Math.max(-adt * 3, Math.min(adt * 1.6, want - fxs.cloak));
+        this.shared.uCloak.value = fxs.cloak;
+      }
+      const glass = fxs.cloak > 0.01 && this.pC[mk],
+        put = (i, m) => {
+          if (glass) for (const q of glass[i]) q.add(m, col);
+          else (i ? P.parts[i - 1] : P.body).add(m, col);
+        };
+      put(0, _m1);
+      if (cloak) {
+        const hid = cloak === 'nascosto',
+          s = this.eyes[hid ? 0 : 1],
+          k = 1.5 * (hid ? 1 : 1 + 0.12 * Math.sin(t * 8));
+        s.visible = true;
+        s.position.set(b.x, gy + M.height + 2.1, b.y);
+        s.scale.set(k, k, 1);
+        this._decal(b.x, b.y, b.size * 1.45, t * 0.3, hid ? C_CLOAK : C_RED, hid ? 0.55 : 0.6 + 0.3 * Math.sin(t * 8), 0);
+      }
       const live = b.team === me || !this.fogEnabled || sim._sees(me, b);
       if (live && adt > 0) {
         fxs.spin += adt;
@@ -1738,7 +1844,7 @@ export class Renderer {
             _m2.multiply(_m3);
           }
         } else mBase(_m2, px, yOff + p.pivot[1], pz, -fxs.aim);
-        P.parts[i].add(_m2, col);
+        put(i + 1, _m2);
       }
       if (!b.done) {
         this._decal(b.x, b.y, b.size * 1.02, 0, C_YELLOW, 0.8, 7);
@@ -1817,6 +1923,7 @@ export class Renderer {
       this.pB[k].body.end();
       for (const p of this.pB[k].parts) p.end();
     }
+    for (const k in this.pC) for (const q of this.pC[k]) for (const p of q) p.end();
     this.pFlag.end();
     // mirino fisso sui bersagli scelti dal giocatore
     for (let i = 0; i < this.focus.length; i++) {
@@ -2253,6 +2360,7 @@ const C_GREEN = hex3(0x66ff7a),
   C_SEL = hex3(0xf2fffb),
   C_MOVE = hex3(0x8dffb0),
   C_RED = hex3(0xff4433),
+  C_CLOAK = hex3(0x4fd8ff),
   C_BLACK = hex3(0x1a1512),
   C_YELLOW = hex3(0xffc531),
   C_OK = hex3(0x62ff86),

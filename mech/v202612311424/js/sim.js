@@ -2268,6 +2268,12 @@ export class Sim {
     memo.set(key, out);
     return out;
   }
+  // quartier generale con l'invisibilità: '' non ce l'ha, 'nascosto', oppure perché è scoperto ('spara' o 'vicino')
+  hqCloak(b) {
+    if (b.type !== 'centro' || !b.done || !hqStats(b.mods).cloak) return '';
+    if (this.time - b.lastShot < 3) return 'spara';
+    return this.teams.every((T) => T.out || !this.foes(T.id, b.team) || b.hid & (1 << T.id)) ? 'nascosto' : 'vicino';
+  }
   // un nemico si vede davvero adesso: di un edificio basta vederne un pezzo
   _sees(team, t) {
     if (!t.isB) return this.visible(team, t.x, t.y) || !!(t.fly && t.seenBy & (1 << team));

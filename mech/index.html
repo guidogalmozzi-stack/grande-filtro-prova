@@ -9,15 +9,15 @@
 <meta name="theme-color" content="#14202b">
 <style>
   @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap;
-    src: url(v202612311241/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612311424/fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
   @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap;
-    src: url(v202612311241/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    src: url(v202612311424/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-display: swap;
-    src: url(v202612311241/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
+    src: url(v202612311424/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-display: swap;
-    src: url(v202612311241/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
+    src: url(v202612311424/fonts/ibm-plex-sans-latin-500-normal.woff2) format("woff2"); }
   @font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-display: swap;
-    src: url(v202612311241/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
+    src: url(v202612311424/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2"); }
 
   :root {
     --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
@@ -348,6 +348,8 @@
   #end .row { display: flex; gap: 8px; justify-content: center; }
   #end .row .btn { min-width: 140px; font-size: 19px; }
 
+  #selinfo b.cy { color: #7fe9ff; }
+  #selinfo b.rd { color: #ff8a70; }
   /* ---- i due alberi dei potenziamenti */
   #tree { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     padding: 6px calc(8px + var(--sr)) calc(6px + var(--sb)) calc(8px + var(--sl)); box-sizing: border-box;
@@ -590,10 +592,10 @@
   <div class="btn green" id="rotBtn">Gioca comunque</div>
 </div>
 
-<script type="module" src="v202612311241/js/main.js"></script>
+<script type="module" src="v202612311424/js/main.js"></script>
 <script>
 (() => {
-  const mine = "202612311241";
+  const mine = "202612311424";
   const inMatch = () => !!(window.__pm && window.__pm.G.started && !window.__pm.G.over);
   const look = () => {
     if (document.hidden || inMatch()) return;
