@@ -2,7 +2,7 @@
 // Nessuna dipendenza da grafica o pagina: gira uguale nel browser e in node.
 // Deterministica: stesso seme e stessi comandi = stessa partita.
 
-import { N, buildMap, setSize } from './maps.js';
+import { N, buildMap, setSize, WOOD } from './maps.js';
 import { RESEARCH, HQ_UP, HQ_CLOAK, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
 export { N, buildMap, setSize, RESEARCH };
 export const TICK = 0.05; // secondi per passo di simulazione
@@ -46,11 +46,11 @@ export const BUILDINGS = {
   centro: {
     name: 'Quartier generale',
     size: 4,
-    hp: 8000, // venti robot potenziati ci mettono da 7 (cannoni) a 20 secondi (missili)
+    hp: 3000,
     cost: 0,
     time: 0,
     sight: 11,
-    gun: { dmg: 24, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
+    gun: { dmg: 12, cd: 0.4, range: 7.5, mult: [1.2, 1, 0.8, 1, 1] },
   },
   raffineria: { name: 'Raffineria', size: 3, hp: 700, cost: 200, time: 14, sight: 8 },
   fabbrica: { name: 'Fabbrica', size: 3, hp: 700, cost: 150, time: 12, sight: 8 },
@@ -131,7 +131,7 @@ export function hqStats(mods = []) {
 export function hqNext(b, key) {
   const U = HQ_UP[key],
     n = (b.mods || []).filter((m) => m === key).length;
-  return U && n < U.costs.length ? { cost: U.costs[n], time: U.time + n * 8, lab: n > 0, n } : null;
+  return U && n < U.costs.length ? { cost: U.costs[n], time: U.time + n * 4, lab: n > 0, n } : null;
 }
 export function gunOf(b) {
   if (b.type === 'centro') return hqStats(b.mods).gun;
@@ -297,6 +297,8 @@ export class Sim {
     this.mapId = m.id;
     this.noBuild = m.noBuild;
     this.rock = m.rock;
+    // ciò che ferma colpi e vista: le montagne e, nei paesaggi viola, anche le guglie rosa (sono roccia, non alberi)
+    this.wall = m.rock.map((k) => (k === ROCK || (k === WOOD && m.look.theme === 'viola') ? 1 : 0));
     this.crystal = m.crystal;
     this.fieldOf = m.fieldOf;
     this.fields = m.fields;
@@ -414,13 +416,6 @@ export class Sim {
       ais: this.ais.map((a) => (a && a.save ? a.save() : null)),
     };
   }
-  weakHQ(team, k) {
-    const b = this.buildings.find((q) => q.team === team && q.type === 'centro');
-    if (!b || b.weak) return;
-    b.weak = k;
-    b.hp *= k;
-    b.maxHp *= k;
-  }
   _restore(d) {
     if (!d || d.v !== SAVE_VERSION || d.map !== this.mapId) throw new Error('salvataggio non compatibile');
     this.rng.set(d.rng);
@@ -462,10 +457,10 @@ export class Sim {
     });
     this.units = copy(d.units);
     this.buildings = copy(d.buildings);
-    // partite salvate quando il quartier generale era più debole: stessa percentuale, vita nuova
+    // partite salvate quando il quartier generale aveva un'altra vita: stessa percentuale
     for (const b of this.buildings)
       if (b.type === 'centro') {
-        const L = { hp: hqStats(b.mods).hp * (b.weak || 1) };
+        const L = hqStats(b.mods);
         if (b.maxHp !== L.hp) [b.hp, b.maxHp] = [(b.hp / b.maxHp) * L.hp, L.hp];
       }
     this.projectiles = copy(d.projectiles);
@@ -547,10 +542,10 @@ export class Sim {
   // Chi sta in cima a una roccia non è coperto da quella su cui sta; uno spigolo appena sfiorato non conta.
   // seen: per disegnare il cerchio della gittata, le montagne mai viste non si anticipano
   shotReach(x0, y0, x1, y1, seen) {
-    const rock = this.rock,
+    const wall = this.wall,
       d = Math.hypot(x1 - x0, y1 - y0),
       n = Math.ceil(d / 0.25),
-      on = (x, y) => (this.inMap(Math.floor(x), Math.floor(y)) && rock[Math.floor(y) * N + Math.floor(x)] === ROCK ? 1.5 : 0),
+      on = (x, y) => (this.inMap(Math.floor(x), Math.floor(y)) && wall[Math.floor(y) * N + Math.floor(x)] ? 1.5 : 0),
       a = on(x0, y0),
       b = seen ? 0 : on(x1, y1);
     let hit = 0;
@@ -559,7 +554,7 @@ export class Sim {
       if (q < a || d - q < b) continue;
       const cx = Math.floor(x0 + ((x1 - x0) * i) / n),
         cy = Math.floor(y0 + ((y1 - y0) * i) / n);
-      if (!this.inMap(cx, cy) || rock[cy * N + cx] !== ROCK || (seen && !seen[cy * N + cx])) hit = 0;
+      if (!this.inMap(cx, cy) || !wall[cy * N + cx] || (seen && !seen[cy * N + cx])) hit = 0;
       else if (++hit > 2) return (i - 2) / n;
     }
     return 1;
@@ -2134,8 +2129,8 @@ export class Sim {
         b.repair = false;
         this.ev({ t: 'repaired', id: b.id, team: b.team, x: b.x, y: b.y });
       } else {
-        const heal = Math.min(b.maxHp - b.hp, (b.type === 'centro' ? 65 : 25) * dt),
-          cost = heal * (b.type === 'centro' ? 0.08 : 0.2);
+        const heal = Math.min(b.maxHp - b.hp, 25 * dt),
+          cost = heal * 0.2;
         if (T.money >= cost) {
           T.money -= cost;
           b.hp += heal;
@@ -2229,10 +2224,10 @@ export class Sim {
       memo = (this._views ||= new Map());
     let out = memo.get(key);
     if (out) return out;
-    const { rock, hgt } = this,
+    const { rock, hgt, wall } = this,
       px = X + 0.5,
       py = Y + 0.5,
-      onRock = rock[Y * N + X] === ROCK,
+      onRock = wall[Y * N + X] === 1,
       R = Math.ceil(r),
       list = [];
     const hidden = (cx, cy) => {
@@ -2240,18 +2235,22 @@ export class Sim {
         dy = cy + 0.5 - py,
         n = Math.ceil(Math.hypot(dx, dy) / 0.35);
       let deep = 0,
+        above = 0,
         gone = false;
       for (let i = 1; i <= n; i++) {
         const qx = Math.floor(px + (dx * i) / n),
           qy = Math.floor(py + (dy * i) / n);
-        if (rock[qy * N + qx] === ROCK) {
+        if (!up && hgt[qy * N + qx] >= 1) above++;
+        if (wall[qy * N + qx]) {
           if (gone) return true; // una seconda parete dietro la prima
           // chi sta arrampicato non è coperto dalla roccia su cui sta
           if (!(onRock && (i * Math.hypot(dx, dy)) / n < 1.5)) deep++;
-        } else if (deep > 2) return true;
-        else if (deep) gone = deep > 1;
+        } else if (deep > 1) return true;
+        else if (deep) gone = true;
       }
-      return deep > 11; // della montagna si vede il fianco, non il cuore
+      // dietro un altopiano, dal basso, non si vede
+      if (above > 1 && hgt[cy * N + cx] < 1) return true;
+      return deep > 6; // della montagna si vede il fianco, non il cuore
     };
     for (let cy = Math.max(0, Y - R); cy <= Math.min(N - 1, Y + R); cy++)
       for (let cx = Math.max(0, X - R); cx <= Math.min(N - 1, X + R); cx++) {

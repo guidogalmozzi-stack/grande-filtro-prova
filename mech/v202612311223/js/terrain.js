@@ -238,15 +238,21 @@ export class Terrain {
     const tree = (x, z, s) => {
       const y = this.raw(x, z),
         col = base.clone().multiplyScalar(0.7 + rng() * 0.6);
-      cone(x, y, z, 0.09 * s, 0.4 * s, 0.06 * s, 4, trunk);
+      if (m.look.theme === 'viola') {
+        // guglie di roccia: fermano colpi e vista
+        cone(x, y, z, 0.62 * s, (1.1 + rng() * 0.9) * s, 0.12 * s, 5, col);
+        cone(x + 0.3 * s, y, z + 0.2 * s, 0.4 * s, 0.8 * s, 0, 5, col.clone().multiplyScalar(0.85));
+        return;
+      }
+      cone(x, y, z, 0.11 * s, 0.75 * s, 0.08 * s, 4, trunk);
       if (m.look.theme === 'neve' || rng() < 0.35) {
         const tip = m.look.theme === 'neve' ? new THREE.Color(0xe8f0f8) : col.clone().multiplyScalar(1.25);
-        cone(x, y + 0.28 * s, z, 0.58 * s, 0.75 * s, 0, 6, col);
-        cone(x, y + 0.72 * s, z, 0.44 * s, 0.7 * s, 0, 6, col.clone().multiplyScalar(1.12));
-        cone(x, y + 1.14 * s, z, 0.28 * s, 0.56 * s, 0, 6, tip);
+        cone(x, y + 0.45 * s, z, 0.46 * s, 0.75 * s, 0, 6, col);
+        cone(x, y + 0.85 * s, z, 0.36 * s, 0.7 * s, 0, 6, col.clone().multiplyScalar(1.12));
+        cone(x, y + 1.25 * s, z, 0.24 * s, 0.56 * s, 0, 6, tip);
       } else {
-        cone(x, y + 0.34 * s, z, 0.36 * s, 0.34 * s, 0.6 * s, 6, col);
-        cone(x, y + 0.68 * s, z, 0.6 * s, 0.5 * s, 0.3 * s, 6, col.clone().multiplyScalar(1.15));
+        cone(x, y + 0.62 * s, z, 0.26 * s, 0.28 * s, 0.46 * s, 6, col);
+        cone(x, y + 0.9 * s, z, 0.46 * s, 0.42 * s, 0.2 * s, 6, col.clone().multiplyScalar(1.15));
       }
     };
     for (let y = 0; y < N; y++)

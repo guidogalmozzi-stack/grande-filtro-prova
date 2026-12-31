@@ -203,7 +203,6 @@ function startMatch(level, saved) {
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
-    if (L.tutorial) sim.weakHQ(1, 0.5); // partite cominciate prima di questa regola
     G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
     G.guide = x.guide || null;
     G.releaseAt = x.releaseAt === undefined ? -1 : x.releaseAt;
@@ -212,8 +211,6 @@ function startMatch(level, saved) {
     const seed = params.has('seed') ? +params.get('seed') : (Date.now() % 100000) + 1;
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides });
-    // livello guidato: il quartier generale nemico ha metà vita, per chi non sa ancora potenziare l'esercito
-    if (L.tutorial) sim.weakHQ(1, 0.5);
     rivals(L).forEach(({ tribe, skill, keen }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
