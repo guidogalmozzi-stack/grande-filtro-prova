@@ -20,8 +20,9 @@ import {
   weaponOf,
   makeRng,
 } from './sim.js';
-import { TURRET_UP, HQ_UP, MAINS, tipsOf, researchBlock, backOf } from './albero.js';
+import { TURRET_UP, HQ_UP, MAINS, tipsOf, backOf } from './albero.js';
 import { tribeOf } from './tribes.js';
+import { steps } from './passi.js';
 import { handle, chase, kite, can } from './furbo.js';
 
 // Dall'abilità ai comportamenti. Nessun vantaggio materiale: solo testa e mano.
@@ -131,6 +132,15 @@ export class AI {
     const P = styleParams(this.skill, this.tribe);
     // la seconda miniera si apre presto; le Vespe no: loro puntano tutto sull'attacco
     if (this.keen && this.tribe !== 'vespe') P.expandT *= 0.55;
+    // ai primi livelli non tutto esiste ancora: vale anche per il computer
+    const s = this.sim;
+    P.research = Math.min(P.research, steps(s.stage));
+    if (!s.can('raffineria')) P.maxRefs = 1;
+    if (!s.can('torretta')) P.turrets = 0;
+    if (!s.can('torri')) P.turretLv = 1;
+    if (!s.can('officina')) P.fix = false;
+    if (!s.can('laboratorio')) P.labT = 1e9;
+    if (P.fort && !s.can('albero')) P.armyMax = 13; // senza specializzazioni venti pesanti insieme non si fermerebbero
     return P;
   }
   // Ha esplorato, ha visto edifici nemici e nessun esercito: se con chi è pronto può prendersi qualcosa, parte subito.
@@ -433,6 +443,7 @@ export class AI {
     if (!income && this.skill >= 0.2) this.needExplore = now;
     // chi è abile non rimanda all'infinito i potenziamenti per avere un'altra miniera
     if (P.multi && fabs.length && activeRefs > 1 && Object.keys(T.tech).length < now / 110 && this.research(labs, nMech, safe)) return;
+    for (let i = wants.length - 1; i >= 0; i--) if (!s.can(wants[i])) wants.splice(i, 1);
     for (let want of P.multi || P.settle ? wants : wants.slice(0, 1)) {
       if (want === 'torretta') want = this.turretType();
       const cost = BUILDINGS[want].cost;
@@ -624,7 +635,7 @@ export class AI {
       const own = tribeOf(this.tribe).ends || [],
         o = tipsOf(k);
       const e = (this.ends[k] = this.ends[k] || o.find((q) => own.includes(q)) || o[Math.floor(this.rng() * o.length)]);
-      if (!researchBlock(tech, e) && T.money >= RESEARCH[e].cost + 150) return e;
+      if (!s.noResearch(tech, e) && T.money >= RESEARCH[e].cost + 150) return e;
     }
     return '';
   }
@@ -665,13 +676,14 @@ export class AI {
     return true;
   }
   nextResearch() {
-    const tech = this.sim.techAll(this.team);
+    const s = this.sim,
+      tech = s.techAll(this.team);
     if (this.chased) {
-      const k = this.path.find((q) => !tech[q] && !researchBlock(tech, q));
+      const k = this.path.find((q) => !tech[q] && !s.noResearch(tech, q));
       if (k) return k;
     }
     if (Object.keys(tech).length >= this.P.research) return this.lastStep(tech);
-    return this.tree().find((k) => !tech[k] && !researchBlock(tech, k)) || '';
+    return this.tree().find((k) => !tech[k] && !s.noResearch(tech, k)) || '';
   }
   // compra la prossima ricerca; restituisce true se sta mettendo da parte il cobalto
   research(labs, nMech, safe) {
@@ -703,7 +715,7 @@ export class AI {
   }
   turretType() {
     const s = this.sim;
-    if (!s.hasBuilding(this.team, 'laboratorio')) return 'torretta';
+    if (!s.hasBuilding(this.team, 'laboratorio') || !s.can('lanciamissili')) return 'torretta';
     const w = tribeOf(this.tribe).tur || { torretta: 1, lanciamissili: 0.35 };
     let air = 0;
     for (const e of this.seen.values()) if (e.ch === 'volante') air++;
@@ -717,7 +729,7 @@ export class AI {
     const s = this.sim,
       T = s.teams[this.team],
       b = this.mine('centro')[0];
-    if (!b || b.up || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 10)) return;
+    if (!b || b.up || !s.can('sede') || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 10)) return;
     const n = (k) => b.mods.filter((m) => m === k).length,
       has = n,
       hide = String(s.mapId).startsWith('libera:') && this.skill >= 0.5 && !has('invisibile') && s.time < 480,

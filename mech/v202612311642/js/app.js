@@ -38,6 +38,7 @@ export const G = {
   sellArm: 0,
   fightT: -99,
   stats: { orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, // per la guida
+  groups: { n: 2, of: {} }, // gruppi di robot: quanti, e id -> gruppo (gruppi.js)
   guide: null, // guida del primo livello: {step, entered, base, probe}
   releaseAt: -1, // quando l'avversario della guida comincia ad attaccare
   pings: [], // richiami sulla minimappa: {x, y, t, col}

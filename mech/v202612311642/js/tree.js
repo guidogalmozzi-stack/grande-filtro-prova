@@ -1,7 +1,7 @@
 // Progetto Mech - la schermata dei due alberi: arma e telaio. Mentre è aperta la partita è ferma.
-import { RESEARCH, RKEYS, ROOT, MAINS, tipsOf, modelOf, researchBlock, backOf } from './albero.js';
-import { BUILDINGS, CHASSIS, WEAPONS, design } from './sim.js';
-import { $, G, snd, ME, hooks, note, icon, thumb, GEM } from './app.js';
+import { RESEARCH, RKEYS, ROOT, MAINS, tipsOf, modelOf, backOf } from './albero.js';
+import { BUILDINGS, design } from './sim.js';
+import { $, G, snd, ME, hooks, note, icon, GEM } from './app.js';
 
 const COL = {
   mitra: '#ffc83d', leggero: '#ffc83d',
@@ -37,8 +37,6 @@ let tab = 'a',
   sure = '', // passo indietro in attesa del secondo tocco di conferma
   sig = '';
 const pick = { a: ROOT.a, v: ROOT.v };
-// zoom: '' si vede tutto l'albero, altrimenti un ramo solo con le sue specializzazioni ed evoluzioni
-const zoom = { a: '', v: '' };
 const mainOf = (k) => {
   while (RESEARCH[k] && RESEARCH[k].up) k = RESEARCH[k].up;
   return k;
@@ -55,9 +53,9 @@ export function openTree(t) {
   if (t === 'a' || t === 'v') tab = t;
   else if (!nextIn(tab) && nextIn(tab === 'a' ? 'v' : 'a')) tab = tab === 'a' ? 'v' : 'a';
   // si parte da ciò che si ha già
+  if (!G.sim.can('telaio')) tab = 'a';
   for (const g of ['a', 'v']) {
-    pick[g] = has(g, 3) || has(g, 2) || has(g, 1) || ROOT[g];
-    zoom[g] = has(g, 2) ? mainOf(pick[g]) : '';
+    pick[g] = deepest(g);
   }
   $('tree').classList.remove('hidden');
   hooks.updateHud();
@@ -69,7 +67,8 @@ export function closeTree() {
   $('tree').classList.add('hidden');
 }
 const has = (g, step) => RKEYS.find((k) => RESEARCH[k].g === g && RESEARCH[k].step === step && G.sim.techAll(ME)[k]);
-const nextIn = (g) => !has(g, 3);
+const nextIn = (g) => !has(g, G.sim.can('albero') ? 3 : 1);
+const deepest = (g) => has(g, 3) || has(g, 2) || has(g, 1) || ROOT[g];
 
 // stato di un nodo: done, run, open, closed (strada scartata), wait (prima serve il ramo)
 function stateOf(k) {
@@ -77,7 +76,7 @@ function stateOf(k) {
   if (running(k)) return 'run';
   const all = G.sim.techAll(ME),
     r = RESEARCH[k],
-    no = researchBlock(all, k);
+    no = G.sim.noResearch(all, k);
   if (!no) return r.up && !G.sim.teams[ME].tech[r.up] ? 'wait' : 'open';
   // una strada è chiusa se lungo il ramo si è già scelto altro
   for (let q = k; q; q = RESEARCH[q].up) if (!all[q] && has(r.g, RESEARCH[q].step)) return 'closed';
@@ -107,89 +106,123 @@ function withNode(k) {
   return { ...m, D: design(m.ch, m.wp, m.mods) };
 }
 
-// ---------------------------------------------------------------- disegno: centro, rami e punte su un'ellisse
+// ---------------------------------------------------------------- disegno: tutto l'albero in una schermata
+// Al centro la partenza, poi tre anelli: rami, specializzazioni, evoluzioni. Ogni pallino ha un'icona che dice che cosa fa;
+// il nome e i numeri si leggono di lato, toccandolo.
+const S = {
+  gittata: L('M-9 0H7M3-5 8 0 3 5M-9-4V4', 2.6),
+  cadenza: L('M-8-6 -2 0-8 6M-1-6 5 0-1 6', 3),
+  danno: '<path d="M0-10 3-3.5 10-3 4.8 1.6 6.4 9 0 5-6.4 9-4.8 1.6-10-3-3-3.5z"/>',
+  area: C(0, 0, 3) + L('M0-9V-6M0 9V6M-9 0H-6M9 0H6M-6.400-6.400-4.500-4.500M6.400 6.400 4.500 4.500M-6.400 6.400-4.500 4.500M6.400-6.400 4.500-4.500', 2.6),
+  scatto: L('M-9 5H-3M-9 0H-5M-9-5H-3', 2.4) + '<path d="M0-8 10 0 0 8z"/>',
+  gancio: L('M-6-9V2A6 6 0 0 0 6 2V-1M6-1 2 2.500M6-1 9 3', 2.8),
+  salti: L('M-9 5-3-5 2 4 8-6', 2.8) + C(8, -6, 2.4),
+  fulmine: '<path d="M3-10-6 2H-1L-3 10 6-3H1z"/>',
+  torre: '<path d="M-7-9h3v3h2.500v-3h3v3H4v-3h3v6H5V9H-5V-3h-2z"/>',
+  corazza: '<path d="M0-10 8-7V0C8 5 4 8.500 0 10-4 8.500-8 5-8 0V-7z"/>',
+  ali: L('M-9 4 0-5 9 4M-9 9 0 0 9 9', 3),
+  ripara: '<path d="M-3-9H3V-3H9V3H3V9H-3V3H-9V-3H-3z"/>',
+  acqua: L('M-9-4Q-6-8-3-4T3-4 9-4M-9 3Q-6-1-3 3T3 3 9 3', 2.6),
+  monte: '<path d="M-10 8-3-8 1-1 4-5 10 8z"/>',
+  prezzo: C(-5, 4, 4) + C(5, 4, 4) + C(0, -5, 4),
+  sega: C(0, 0, 4) + L('M0-9V-5M0 9V5M-9 0H-5M9 0H5M-6-6-4-4M6 6 4 4M-6 6-4 4M6-6 4-4', 3.4),
+};
+const SIGN = {
+  balzo: 'scatto', falce: 'area', rotanti: 'cadenza', canna: 'gittata', raggio: 'gittata', elettrico: 'salti', perforante: 'danno', esplosivo: 'area', assedio: 'torre', grappolo: 'area',
+  uncini: 'gancio', dilania: 'danno', vortice: 'area', seghe: 'sega', tempesta: 'cadenza', perforanti: 'torre', tiratore: 'gittata', gemelle: 'cadenza', prisma: 'gittata', fusione: 'danno',
+  fulmine: 'fulmine', scossa: 'gancio', uranio: 'danno', obice: 'gittata', onda: 'area', automatico: 'cadenza', balistico: 'gittata', bunker: 'torre', tappeto: 'area', salva: 'cadenza',
+  anfibie: 'acqua', ragno: 'monte', turbo: 'ali', sciame: 'prezzo', assalto: 'ali', blindata: 'corazza', fortezza: 'corazza', motori: 'ali', caccia: 'ali', bombardiere: 'corazza',
+  granchio: 'corazza', abissale: 'acqua', tarantola: 'corazza', saltatore: 'scatto', razzo: 'ali', composito: 'corazza', locuste: 'prezzo', alveare: 'ripara', incursore: 'ali', ariete: 'corazza',
+  bastione: 'corazza', meccanico: 'ripara', colosso: 'corazza', reattore: 'ripara', panzer: 'corazza', turbina: 'ali', fantasma: 'ali', intercettore: 'corazza', incrociatore: 'corazza', vento: 'ali',
+};
+const full = () => G.sim.can('albero');
 function layout(W, H) {
   const cx = W / 2,
     cy = H / 2,
-    rx = W / 2 - 42,
-    ry = H / 2 - 17,
-    pts = [];
-  let len = 0;
-  for (let i = 0; i <= 720; i++) {
-    const a = Math.PI + (i / 360) * Math.PI,
-      x = cx + rx * Math.cos(a),
-      y = cy + ry * Math.sin(a);
-    if (i) len += Math.hypot(x - pts[i - 1].x, y - pts[i - 1].y);
-    pts.push({ x, y, len });
-  }
-  const at = (u) => pts.find((p) => p.len >= (((u % 1) + 1) % 1) * len),
     P = { [ROOT[tab]]: { x: cx, y: cy } };
+  // punti a distanza uguale lungo un'ellisse: così i pallini non si ammucchiano sui lati
+  const ellipse = (rx, ry) => {
+    const pts = [];
+    let len = 0;
+    for (let i = 0; i <= 360; i++) {
+      const a = -Math.PI / 2 + (i / 180) * Math.PI,
+        x = cx + rx * Math.cos(a),
+        y = cy + ry * Math.sin(a);
+      if (i) len += Math.hypot(x - pts[i - 1].x, y - pts[i - 1].y);
+      pts.push({ x, y, len });
+    }
+    return (u) => pts.find((p) => p.len >= (((u % 1) + 1) % 1) * len);
+  };
+  const X = W / 2 - 19,
+    Y = H / 2 - 19,
+    f = full(),
+    r1 = f ? ellipse(X * 0.38, Y * 0.4) : ellipse(Math.min(X - 20, 150), Y - 22),
+    r2 = ellipse(X * 0.7, Y * 0.7),
+    r3 = ellipse(X, Y);
   ORD[tab].forEach((k, i) => {
-    const u = 0.25 + (i - 2) * 0.2,
-      p = at(u);
-    P[k] = { x: cx + (p.x - cx) * 0.56, y: cy + (p.y - cy) * 0.56 };
-    tipsOf(k).forEach((c, j) => (P[c] = at(u + 0.1 * (j - 0.5))));
-  });
-  return P;
-}
-// un ramo solo: da sinistra a destra ramo, due specializzazioni, quattro evoluzioni
-function layoutBranch(k, W, H) {
-  const P = { [ROOT[tab]]: { x: 46, y: 40 }, [k]: { x: 76, y: H / 2 } };
-  tipsOf(k).forEach((t, i) => {
-    P[t] = { x: W * 0.47, y: H * (0.27 + 0.46 * i) };
-    tipsOf(t).forEach((e, j) => (P[e] = { x: W - 66, y: H * (0.27 + 0.46 * i) + (j - 0.5) * H * 0.23 }));
+    const u = i * 0.2;
+    P[k] = r1(u);
+    if (!f) return;
+    tipsOf(k).forEach((t, j) => {
+      P[t] = r2(u + 0.1 * (j - 0.5));
+      tipsOf(t).forEach((e, q) => (P[e] = r3(u + 0.1 * (j - 0.5) + 0.05 * (q - 0.5))));
+    });
   });
   return P;
 }
 function graph(st) {
   const el = $('tGraph'),
-    z = Math.min(1, (el.clientWidth || 430) / 430), // sugli schermi stretti si rimpicciolisce tutto insieme
-    W = (el.clientWidth || 430) / z,
-    H = (el.clientHeight || 320) / z,
-    near = zoom[tab],
-    P = near ? layoutBranch(near, W, H) : layout(W, H),
-    tips = near ? tipsOf(near) : ORD[tab].flatMap(tipsOf),
-    keys = near ? [ROOT[tab], near, ...tips, ...tips.flatMap(tipsOf)] : [ROOT[tab], ...ORD[tab], ...tips];
+    W = el.clientWidth || 430,
+    H = el.clientHeight || 320,
+    P = layout(W, H),
+    keys = Object.keys(P),
+    f = full(),
+    small = Math.min(W / 430, 1);
   let h = '';
-  // da lontano le evoluzioni sono solo due puntini accanto a ogni specializzazione
-  if (!near)
-    for (const t of tips)
-      tipsOf(t).forEach((e, j) => {
-        const on = st[e] === 'done' || st[e] === 'run';
-        h += `<circle cx="${P[t].x + (j ? 9 : -9)}" cy="${P[t].y + (P[t].y < H / 2 ? 18 : -18)}" r="${on ? 5 : 3.5}" fill="${COL[RESEARCH[t].up]}" opacity="${st[e] === 'closed' ? 0.2 : on ? 1 : 0.6}"/>`;
-      });
-  for (const k of keys.slice(1)) {
+  for (const k of keys) {
+    if (k === ROOT[tab]) continue;
     const a = P[RESEARCH[k].up || ROOT[tab]],
       b = P[k],
       on = st[k] === 'done' || st[k] === 'run';
-    h += `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${COL[mainOf(k)]}" stroke-width="${on ? 6 : 2.5}" opacity="${st[k] === 'closed' ? 0.15 : on ? 1 : 0.55}"/>`;
+    h += `<path d="M${a.x} ${a.y}L${b.x} ${b.y}" stroke="${COL[mainOf(k)]}" stroke-width="${on ? 6 : 2.5}" opacity="${st[k] === 'closed' ? 0.15 : on ? 1 : 0.5}"/>`;
   }
   for (const k of keys) {
-    const tip = RESEARCH[k] && RESEARCH[k].up,
+    const step = RESEARCH[k] ? RESEARCH[k].step : 0,
       col = COL[RESEARCH[k] ? mainOf(k) : k],
-      wide = near ? 54 : 38,
-      tall = near ? 17 : 13,
       on = st[k] === 'done',
-      r = k === ROOT[tab] ? 34 : 31,
+      r = !f ? 36 : [24, 24, 18, 16][step] * (0.55 + 0.45 * small),
       ink = on ? '#10202c' : '#f2f8fc',
       sel = k === pick[tab],
-      p = P[k],
-      box = tip ? `x="${-wide}" y="${-tall}" width="${wide * 2}" height="${tall * 2}" rx="${tall}"` : `r="${r}"`,
-      tag = tip ? 'rect' : 'circle',
-      words = tip ? [NAME(k)] : NAME(k).split(' ');
+      pic = step < 2 ? PIC[k] : S[SIGN[k]],
+      z = step < 2 ? (f ? r / 27 : 1.15) : r / 15.5;
     h +=
-      `<g class="tn ${st[k]}" data-k="${k}" role="button" aria-label="${NAME(k)}" transform="translate(${p.x} ${p.y})">` +
-      `<${tag} ${box} fill="#0d1621"/>` +
-      `<g class="in"><${tag} ${box} fill="${on ? col : '#17344a'}" stroke="${sel ? '#fff' : col}" stroke-width="${sel ? 3.5 : 2}"${st[k] === 'run' ? ' stroke-dasharray="7 5"' : ''}/>` +
-      (tip ? '' : `<g transform="translate(0 -11) scale(.86)" fill="${ink}" style="color:${ink}">${PIC[k]}</g>`) +
-      words.map((w, i) => `<text y="${tip ? 0.5 : words.length > 1 ? 7 + i * 11.5 : 12}" fill="${ink}">${w}</text>`).join('') +
+      `<g class="tn ${st[k]}" data-k="${k}" role="button" aria-label="${NAME(k)}" transform="translate(${P[k].x} ${P[k].y})">` +
+      // la zona che sente il dito è più larga del disegno
+      `<circle r="${Math.max(r + 3, 21)}" fill="transparent"/><circle r="${r}" fill="#0d1621"/>` +
+      (sel ? `<circle r="${r + 4}" fill="none" stroke="#fff" stroke-width="3"/>` : '') +
+      `<g class="in"><circle r="${r}" fill="${on ? col : '#17344a'}" stroke="${col}" stroke-width="2.2"${st[k] === 'run' ? ' stroke-dasharray="6 4"' : ''}/>` +
+      `<g transform="translate(0 ${f ? 0 : -7}) scale(${z.toFixed(2)})" fill="${ink}" style="color:${ink}">${pic}</g>` +
+      (f ? '' : NAME(k).split(' ').map((w, i, a) => `<text y="${a.length > 1 ? 13 + i * 11 : 18}" fill="${ink}">${w}</text>`).join('')) +
       '</g></g>';
   }
-  if (near) h += `<g class="tn all" data-k="*" role="button" aria-label="Tutti i rami" transform="translate(58 ${H - 24})"><rect x="-52" y="-16" width="104" height="32" rx="10" fill="#17344a" stroke="#8fb4cc" stroke-width="1.5"/><text fill="#f2f8fc">‹ Tutti i rami</text></g>`;
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W * z}" height="${H * z}">${h}</svg>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${h}</svg>`;
 }
-const bar = (label, v, max, text) =>
-  '<div class="stat">' + label + '<i><b style="width:' + Math.min(100, Math.round((v / max) * 100)) + '%"></b></i><span>' + text + '</span></div>';
+// Una caratteristica: barra gialla fin dove arrivano tutti e due i modelli, poi azzurro ciò che si guadagna o rosso ciò che si perde.
+// down: per questa voce meno è meglio (prezzo, tempo)
+function bar(label, now, next, max, dec, unit = '', down) {
+  const w = (v) => Math.min(100, (v / max) * 100),
+    show = (v) => (dec ? v.toFixed(dec).replace('.', ',') : Math.round(v)),
+    d = +(next - now).toFixed(dec),
+    same = Math.abs(d) < (dec ? 0.05 : 0.5),
+    good = d > 0 !== !!down,
+    a = w(Math.min(now, next)),
+    b = w(Math.max(now, next));
+  return (
+    '<div class="stat">' + label + '<i><b style="width:' + a.toFixed(1) + '%"></b>' +
+    (same ? '' : '<u class="' + (good ? 'up' : 'dn') + '" style="left:' + a.toFixed(1) + '%;width:' + Math.max(2, b - a).toFixed(1) + '%"></u>') +
+    '</i><span>' + show(next) + unit + '</span><em class="' + (same ? '' : good ? 'up' : 'dn') + '">' + (same ? '=' : (d > 0 ? '+' : '−') + show(Math.abs(d))) + '</em></div>'
+  );
+}
 
 export function renderTree() {
   if (!treeOpen) return;
@@ -206,25 +239,29 @@ export function renderTree() {
     poor = r && T.money < (U ? U.cost : r.cost),
     prog = r && running(k),
     pct = prog ? Math.floor((prog.res.t / prog.res.time) * 100) : 0;
-  const s = [tab, k, zoom[tab], sure, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
+  const s = [tab, k, sure, G.sim.designNow(ME).cost, lab, free, poor, L.length, pct, $('tGraph').clientWidth, $('tGraph').clientHeight, ...Object.values(st)].join();
   if (s === sig) return;
   sig = s;
   for (const b of $('tTabs').children) b.classList.toggle('on', b.dataset.b === tab);
+  $('tTabs').lastElementChild.classList.toggle('hidden', !sim.can('telaio')); // i telai arrivano un livello dopo le armi
   graph(st);
   const I = r || ROOTS[k],
     M = withNode(k),
     W = M.D.W,
-    now = sim.designNow(ME),
-    diff = M.D.cost - now.cost;
+    now = sim.designNow(ME);
   $('tInfo').innerHTML =
     '<b>' + I.name + '</b>' +
     I.pro.map((t) => '<p class="pro">' + t + '</p>').join('') +
     I.con.map((t) => '<p class="con">' + t + '</p>').join('');
+  const N0 = now.W;
+  $('tCmp').textContent = k === deepest(tab) || !r ? 'Il tuo robot adesso' : 'Rispetto al tuo robot di adesso';
   $('tBars').innerHTML =
-    tab === 'a'
-      ? bar('Danni/s', W.dmg / W.cd, 66, Math.round(W.dmg / W.cd) + (W.splash || W.chain ? '+' : '')) + bar('Gittata', W.range, 12, +W.range.toFixed(1)) + bar('Cadenza', Math.sqrt(1 / W.cd), 3, +(1 / W.cd).toFixed(1) + '/s')
-      : bar('Corazza', M.D.hp, 770, M.D.hp) + bar('Velocità', M.D.speed, 5.2, +M.D.speed.toFixed(1)) + bar('Tempo', M.D.time, 28, Math.round(M.D.time) + ' s');
-  $('tPrice').innerHTML = 'Ogni mech' + GEM + M.D.cost + (diff ? ' <em>(' + (diff > 0 ? '+' : '−') + Math.abs(diff) + ')</em>' : '');
+    bar('Danni/s', N0.dmg / N0.cd, W.dmg / W.cd, 75, 0) +
+    bar('Gittata', N0.range, W.range, 14, 1) +
+    bar('Colpi/s', 1 / N0.cd, 1 / W.cd, 9, 1) +
+    bar('Corazza', now.hp, M.D.hp, 900, 0) +
+    bar('Velocità', now.speed, M.D.speed, 5.6, 1) +
+    bar('Prezzo', now.cost, M.D.cost, 420, 0, '', true);
   let label = 'Scegli' + GEM + (r ? r.cost : ''),
     cls = 'gold';
   const z = st[k];
@@ -244,10 +281,6 @@ export function renderTree() {
   else if (poor) cls = 'gold off';
   $('tBuy').className = 'btn ' + cls;
   $('tBuy').innerHTML = label;
-  const m = sim.modelOf(ME),
-    tips = m.mods.map(NAME).join(', ');
-  $('tNow').innerHTML =
-    '<img src="' + thumb('mech', m.ch, m.wp) + '" alt=""><div><b>Adesso produci</b>' + WEAPONS[m.wp].name + ' + ' + CHASSIS[m.ch].name.toLowerCase() + (tips ? '<br>' + tips : '') + '</div>';
 }
 $('tTabs').addEventListener('click', (e) => {
   const el = e.target.closest('[data-b]');
@@ -261,10 +294,7 @@ $('tGraph').addEventListener('click', (e) => {
   const el = e.target.closest('[data-k]');
   if (!el) return;
   const k = el.dataset.k;
-  if (k === '*' || k === ROOT[tab]) zoom[tab] = '';
-  if (k !== '*') pick[tab] = k;
-  // toccando una specializzazione ci si avvicina al suo ramo, dove si leggono anche le evoluzioni
-  if (RESEARCH[k] && RESEARCH[k].up) zoom[tab] = mainOf(k);
+  pick[tab] = k;
   sure = '';
   snd.play('click');
   renderTree();

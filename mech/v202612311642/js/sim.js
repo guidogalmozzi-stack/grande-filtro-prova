@@ -3,6 +3,7 @@
 // Deterministica: stesso seme e stessi comandi = stessa partita.
 
 import { N, buildMap, setSize, WOOD } from './maps.js';
+import { ALL, NEED, allows } from './passi.js';
 import { RESEARCH, HQ_UP, HQ_CLOAK, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
 export { N, buildMap, setSize, RESEARCH };
 export const TICK = 0.05; // secondi per passo di simulazione
@@ -135,6 +136,9 @@ export function hqStats(mods = []) {
   memoT.set(key, r);
   return r;
 }
+const SOFT_HQ = { hurt: 2.5, dmg: 0.4 };
+let _soft = null;
+const softGun = () => (_soft ||= { ...BUILDINGS.centro.gun, dmg: BUILDINGS.centro.gun.dmg * SOFT_HQ.dmg });
 // prossimo passo di un potenziamento del quartier generale: prezzo, tempo, laboratorio (null: già al massimo)
 export function hqNext(b, key) {
   const U = HQ_UP[key],
@@ -338,6 +342,8 @@ export class Sim {
     this.sides = opts.sides || (opts.restore && opts.restore.sides) || m.bases.map((_, t) => t);
     // people: squadre comandate da persone. Con una sola la partita finisce quando lei cade; con più d'una continua
     // finché resta uno schieramento solo, e chi è caduto guarda gli altri
+    // quante novità sono già arrivate (passi.js): 1 solo le basi, 99 tutto
+    this.stage = opts.stage || (opts.restore && opts.restore.stage) || ALL;
     this.people = opts.people || (opts.restore && opts.restore.people) || [0];
     this.teams = m.bases.map((base, t) => ({
       id: t,
@@ -407,6 +413,7 @@ export class Sim {
       cobAt: this.cobAt,
       sides: this.sides,
       people: this.people,
+      stage: this.stage,
       crystal,
       fieldTotals: this.fields.map((f) => f.total),
       teams: this.teams.map((T) => ({
@@ -779,9 +786,23 @@ export class Sim {
   }
 
   // ---------- edifici ----------
+  // esiste già, a questo livello? (edifici e funzioni di passi.js)
+  can(k) {
+    return allows(this.stage, k);
+  }
+  hqGun(b) {
+    return this.can('laboratorio') ? gunOf(b) : softGun();
+  }
+  // perché una ricerca non si può fare ('' se si può), contando anche il livello
+  noResearch(tech, key) {
+    const r = RESEARCH[key];
+    if (r && !this.can(r.step > 1 ? 'albero' : r.g === 'a' ? 'arma' : 'telaio')) return 'Arriva al livello ' + NEED[r.step > 1 ? 'albero' : r.g === 'a' ? 'arma' : 'telaio'];
+    return researchBlock(tech, key);
+  }
   canPlace(team, type, gx, gy) {
     const def = BUILDINGS[type];
     if (!def) return { ok: false, reason: 'tipo' };
+    if (!this.can(type)) return { ok: false, reason: 'Arriva al livello ' + NEED[type] };
     if (def.lab && !this.hasBuilding(team, 'laboratorio')) return { ok: false, reason: 'Serve il Laboratorio' };
     const s = def.size;
     if (gx < 1 || gy < 1 || gx + s > N - 1 || gy + s > N - 1)
@@ -1216,6 +1237,7 @@ export class Sim {
         const b = this.byId.get(c.bid);
         const hq = b && b.type === 'centro';
         if (!b || !b.isB || b.team !== team || !(hq || isTurret(b.type)) || !b.done) return { ok: false };
+        if (!this.can(hq ? 'sede' : 'torri')) return { ok: false, reason: 'Arriva al livello ' + NEED[hq ? 'sede' : 'torri'] };
         if (b.up) return { ok: false, reason: 'Potenziamento già in corso' };
         const L = hq ? hqNext(b, c.key) : TURRET_LV[b.type][b.lvl];
         if (!L) return { ok: false, reason: 'Livello massimo raggiunto' };
@@ -1232,7 +1254,7 @@ export class Sim {
         const b = this.byId.get(c.bid),
           R = RESEARCH[c.key];
         if (!R || !b || b.team !== team || b.type !== 'laboratorio' || !b.done) return { ok: false };
-        const no = researchBlock(this.techAll(team), c.key);
+        const no = this.noResearch(this.techAll(team), c.key);
         if (no) return { ok: false, reason: no };
         if (R.up && !T.tech[R.up]) return { ok: false, reason: 'La ricerca precedente non è finita' };
         if (b.res) return { ok: false, reason: 'Questo laboratorio è già al lavoro' };
@@ -1537,7 +1559,8 @@ export class Sim {
   }
   _damage(t, amount, srcTeam, src) {
     if (t.dead || t.hp <= 0) return;
-    if (t.type === 'centro') amount *= hqStats(t.mods).arm;
+    // nei primi livelli, con il solo mitra, il quartier generale è ancora fragile e spara meno: uguale per tutti
+    if (t.type === 'centro') amount *= hqStats(t.mods).arm * (this.can('laboratorio') ? 1 : SOFT_HQ.hurt);
     t.hp -= amount;
     t.hurtT = this.tick;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
@@ -2232,7 +2255,7 @@ export class Sim {
       }
     }
     if (b.type === 'centro' && b.hp < b.maxHp && b.mods.length) b.hp = Math.min(b.maxHp, b.hp + hqStats(b.mods).heal * dt);
-    const gun = gunOf(b);
+    const gun = b.type === 'centro' ? this.hqGun(b) : gunOf(b);
     if (gun) {
       b.cd -= dt;
       let t = b.target ? this.byId.get(b.target) : null;

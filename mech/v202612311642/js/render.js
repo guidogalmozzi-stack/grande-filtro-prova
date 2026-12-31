@@ -1726,7 +1726,9 @@ export class Renderer {
         else for (let i = 0; i < wheelsOf(u.ch); i++) this.pWheel.add(MECH_M[8 + i], col);
         this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
         if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + d.h * 0.6, z, 2, C_SPARK, 2.5);
-        if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, C_SEL, 0.95, 0);
+        const gr = this.groups && u.team === me ? this.groups[u.id] : undefined; // il gruppo si riconosce dal colore del cerchio
+        if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, gr === undefined ? C_SEL : C_GROUP[gr], 0.95, 0);
+        else if (gr !== undefined) this._decal(x, z, d.s * 1.5, 0, C_GROUP[gr], 0.42, 0);
         // un solo robot selezionato: il cerchio mostra fin dove spara (le armi da contatto non ce l'hanno)
         if (this.selection.size === 1 && this.selection.has(u.id) && WEAPONS[u.wp].range > 2) {
           const reach = design(u.ch, u.wp, u.mods).W.range + (!u.fly && sim.high(u.x, u.y) ? HIGH_RANGE : 0);
@@ -2359,6 +2361,7 @@ const ROCKETS = new Set(['missili', 'lanciamissili']);
 const C_GREEN = hex3(0x66ff7a),
   C_COBALT = hex3(0x3f7dff),
   C_SEL = hex3(0xf2fffb),
+  C_GROUP = [0xffc94a, 0x4fe0ee, 0xff86cf, 0x86ee6a].map(hex3), // come i pulsanti A B C D (gruppi.js)
   C_MOVE = hex3(0x8dffb0),
   C_RED = hex3(0xff4433),
   C_CLOAK = hex3(0x4fd8ff),
