@@ -1520,9 +1520,13 @@ export class Sim {
     if (t.isB && !this.teams[srcTeam].firstHit) this.teams[srcTeam].firstHit = this.time;
     if (t.isB || t.kind === 'harv') {
       const L = this.teams[t.team].lastHit;
+      // k: che cosa è stato colpito, per l'avviso; un edificio conta più di un raccoglitore
+      if (t.isB || L.k === 'harv' || !(this.time - L.t < 1)) {
+        L.k = t.isB ? t.type : 'harv';
+        L.x = t.x;
+        L.y = t.y;
+      }
       L.t = this.time;
-      L.x = t.x;
-      L.y = t.y;
     } else this.teams[t.team].lastUnitHit = this.time;
     if (t.hp <= 0) {
       t.hp = 0;

@@ -475,8 +475,19 @@ export class AI {
   }
   // non ci si manda nessuno a raccogliere: ci si sono appena persi raccoglitori, oppure è sotto le torri o la base
   // di un nemico. I principianti dei primi livelli non ci badano.
+  // Se non resta altro si torna dove si erano persi raccoglitori (mai sotto le torri): meglio rischiare che restare fermi.
   unsafe(f) {
-    if (this.badMine && this.badMine[f.id] > this.sim.time) return true;
+    if (this.underGuns(f)) return true;
+    const s = this.sim,
+      bad = (g) => !!this.badMine && this.badMine[g.id] > s.time;
+    if (!bad(f)) return false;
+    if (this.calmT !== s.tick) {
+      this.calmT = s.tick;
+      this.calmMine = s.knownFields(this.team).some((g) => g.total > 0 && !bad(g) && !this.underGuns(g));
+    }
+    return this.calmMine;
+  }
+  underGuns(f) {
     if (this.skill < 0.2 || Math.hypot(f.x - this.home.x, f.y - this.home.y) < 14) return false;
     const h = this.home,
       vx = f.x - h.x,
@@ -1043,7 +1054,7 @@ export class AI {
             ),
         );
         if (income || !this.incT) this.incT = now;
-        const broke = s.teams[team].money < 100 && !income;
+        const broke = s.teams[team].money < Math.max(100, s.designNow(team).cost) && !income; // non può più comprare robot
         this.allIn = !this.hold && !this.tiny && (P.fort ? now - this.incT > 100 && s.teams[team].money < s.designNow(team).cost : (broke && (!P.smart || now - this.incT > 60)) || now - this.nextAttackT > (this.needV ? 240 : 120));
         // chi è abile confronta le proprie forze con quelle che ha visto del nemico
         let strongEnough = true;
