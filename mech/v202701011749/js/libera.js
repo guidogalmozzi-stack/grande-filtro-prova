@@ -39,7 +39,7 @@ export function freeMatch(opts, rnd = Math.random) {
     ally: SKILL[o.bots],
     tribes,
     ...(team ? { sides: [0, 0, 1, 1] } : null),
-    rule: team ? 'Due contro due: hai un alleato.' : n > 2 ? 'Tutti contro tutti.' : '',
+    rule: team ? 'Due contro due: hai un alleato. Chi abbatte un quartier generale prende un bottino.' : n > 2 ? 'Tutti contro tutti: chi abbatte un quartier generale prende un bottino.' : '',
     text: FREE.lands[land].text + '.',
   };
 }

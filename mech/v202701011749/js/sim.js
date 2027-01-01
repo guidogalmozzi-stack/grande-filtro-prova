@@ -234,6 +234,7 @@ export const designCost = (ch, wp, mods) => design(ch, wp, mods).cost;
 export const weaponOf = (u) => design(u.ch, u.wp, u.mods).W;
 export const costOf = (u) => design(u.ch, u.wp, u.mods).cost;
 
+export const LOOT = 0.5; // parte della spesa per la base che va a chi abbatte il quartier generale
 // ---------- generatore casuale con seme ----------
 export function makeRng(seed) {
   let a = seed >>> 0 || 1;
@@ -309,7 +310,7 @@ export class Sim {
     this.seed = opts.seed || (opts.restore && opts.restore.seed) || 1;
     this.rng = makeRng(this.seed);
     this.recordEvents = opts.recordEvents !== false;
-    const m = buildMap(opts.map || (opts.restore && opts.restore.map), this.seed);
+    const m = buildMap(opts.map || (opts.restore && opts.restore.map), this.seed, !!opts.restore && !opts.restore.rich);
     this.map = m;
     this.n = N;
     this.hgt = m.hgt;
@@ -320,6 +321,7 @@ export class Sim {
     this.wall = m.rock.map((k) => (k === ROCK || (k === WOOD && m.look.theme === 'viola') ? 1 : 0));
     this.crystal = m.crystal;
     this.soil = m.soil || new Uint8Array(N * N);
+    this.poor = !!opts.restore && !opts.restore.rich; // partita cominciata con meno cobalto
     this.fieldOf = m.fieldOf;
     this.fields = m.fields;
     this.block = new Uint8Array(N * N); // 1 roccia, 2 cristalli, 3 edificio
@@ -363,7 +365,7 @@ export class Sim {
       lastHit: { t: -99, x: 0, y: 0 },
       // bandiera comune a tutte le fabbriche; set: messa dal giocatore, n: mech già mandati lì
       rally: null,
-      stats: { built: 0, lost: 0, kills: 0, harvested: 0, bBuilt: 0, bLost: 0, bKills: 0, spent: 0, mix: {} },
+      stats: { built: 0, lost: 0, kills: 0, harvested: 0, bBuilt: 0, bLost: 0, bKills: 0, spent: 0, base: BUILDINGS.raffineria.cost, mix: {} },
     }));
     // ricerca dei percorsi
     this._g = new Float32Array(N * N);
@@ -401,6 +403,7 @@ export class Sim {
     return {
       v: SAVE_VERSION,
       seed: this.seed,
+      rich: !this.poor,
       map: this.mapId,
       rng: this.rng.get(),
       tick: this.tick,
@@ -471,6 +474,8 @@ export class Sim {
       T.lastHit = copy(s.lastHit);
       T.lastUnitHit = s.lastUnitHit;
       T.stats = copy(s.stats);
+      // salvataggi di prima: vale quello che c'è in piedi
+      if (T.stats.base === undefined) T.stats.base = d.buildings.reduce((n, b) => n + (b.team === t ? b.spent || 0 : 0), 0);
       if (!T.stats.mix) T.stats.mix = {};
       T.out = !!s.out;
       T.seenN = s.seenN || 0;
@@ -1032,6 +1037,7 @@ export class Sim {
         if (!p.ok) return p;
         T.money -= def.cost;
         T.stats.spent += def.cost;
+        T.stats.base += def.cost;
         const b = this._addBuilding(team, c.type, c.x, c.y, false);
         this.ev({ t: 'place', id: b.id, team, x: b.x, y: b.y });
         return { ok: true, id: b.id };
@@ -1229,6 +1235,7 @@ export class Sim {
         if (!b || !b.isB || b.team !== team || b.type === 'centro') return { ok: false };
         const refund = this.sellValue(b);
         T.money += refund;
+        T.stats.base = Math.max(0, T.stats.base - refund);
         this.ev({ t: 'sold', id: b.id, team, x: b.x, y: b.y, size: b.size, refund });
         this._removeBuilding(b);
         return { ok: true, refund };
@@ -1247,6 +1254,7 @@ export class Sim {
         if (T.money < L.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         T.money -= L.cost;
         T.stats.spent += L.cost;
+        T.stats.base += L.cost;
         b.up = { key: c.key, t: 0, time: L.time, cost: L.cost };
         return { ok: true };
       }
@@ -1261,6 +1269,7 @@ export class Sim {
         if (T.money < R.cost) return { ok: false, reason: 'Cobalto insufficiente' };
         T.money -= R.cost;
         T.stats.spent += R.cost;
+        T.stats.base += R.cost;
         b.res = { key: c.key, t: 0, time: R.time, cost: R.cost };
         return { ok: true };
       }
@@ -1561,6 +1570,7 @@ export class Sim {
     if (t.dead || t.hp <= 0) return;
     // nei primi livelli, con il solo mitra, il quartier generale è ancora fragile e spara meno: uguale per tutti
     if (t.type === 'centro') amount *= hqStats(t.mods).arm * (this.can('laboratorio') ? 1 : SOFT_HQ.hurt);
+    if (t.type === 'centro') (t.by ||= {})[srcTeam] = (t.by[srcTeam] || 0) + Math.min(amount, t.hp); // chi lo sta abbattendo
     t.hp -= amount;
     t.hurtT = this.tick;
     if (!t.isB && t.kind === 'mech' && src) t.aggro = src; // chi mi spara: se non ho di meglio rispondo a lui
@@ -1587,7 +1597,7 @@ export class Sim {
         this.ev({ t: 'die', b: true, type: t.type, id: t.id, team: t.team, x: t.x, y: t.y, size: t.size });
         this._removeBuilding(t);
         // caduto il quartier generale la squadra è fuori
-        if (t.type === 'centro') this._eliminate(t.team, srcTeam);
+        if (t.type === 'centro') this._eliminate(t.team, srcTeam, t);
       } else {
         if (t.kind === 'mech') {
           S.kills++;
@@ -1609,8 +1619,24 @@ export class Sim {
     }
   }
 
+  // Il bottino: metà di quanto lo sconfitto aveva speso per la base (edifici, potenziamenti, ricerche), diviso fra chi ha
+  // abbattuto il quartier generale secondo i danni fatti. Conta solo se la partita continua.
+  _loot(team, by, hq) {
+    const pot = Math.round(this.teams[team].stats.base * LOOT),
+      hits = Object.entries((hq && hq.by) || { [by]: 1 }).filter(([t]) => this.foes(+t, team) && !this.teams[t].out),
+      all = hits.reduce((n, [, d]) => n + d, 0),
+      loot = {};
+    for (const [t, d] of hits) {
+      const n = Math.round((pot * d) / all / 5) * 5;
+      if (!n) continue;
+      this.teams[t].money += n;
+      loot[t] = n;
+      this.ev({ t: 'loot', team: +t, x: hq ? hq.x : 0, y: hq ? hq.y : 0, amount: n });
+    }
+    return loot;
+  }
   // Quartier generale distrutto: la squadra è fuori. Con più avversari la partita va avanti senza di lei.
-  _eliminate(team, by) {
+  _eliminate(team, by, hq) {
     this.teams[team].out = true;
     const left = this.teams.filter((T) => !T.out);
     const alone = this.people.length === 1 && team === this.people[0];
@@ -1620,7 +1646,7 @@ export class Sim {
       this.ev({ t: 'over', winner: this.winner });
       return;
     }
-    this.ev({ t: 'out', team });
+    this.ev({ t: 'out', team, loot: this._loot(team, by, hq) });
     for (const b of this.buildings)
       if (b.team === team && !b.dead) {
         this.ev({ t: 'die', b: true, type: b.type, id: b.id, team, x: b.x, y: b.y, size: b.size });
@@ -1867,6 +1893,7 @@ export class Sim {
         u.pi = 0;
         u.pathFor = 1;
       }
+      this._unstick(u); // anche chi avanza combattendo: in una gola due colonne si bloccavano per sempre
       if (!this._moveAlong(u, dt)) {
         u.order = { type: 'idle', x: u.x, y: u.y, tid: 0 };
         u.pathFor = 0;

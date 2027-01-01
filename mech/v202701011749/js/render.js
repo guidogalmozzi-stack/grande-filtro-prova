@@ -1594,6 +1594,7 @@ export class Renderer {
             if (this.onSound) this.onSound('cash', e.x, e.y);
           }
           break;
+        case 'loot':
         case 'cash':
           if (e.team === this.player) {
             if (this.onPopup) this.onPopup(e.x, e.y, '+' + e.amount);

@@ -4,8 +4,8 @@
 // risorse, unità, costi, edifici e tecnologia sono identici per tutte le squadre in ogni livello.
 // Le abilità sono tarate con "node test/livelli.js": a pari abilità alcune tribù sono più forti di altre.
 
-const ALL = 'Tutti contro tutti.',
-  TWO = 'Due contro due: hai un alleato.';
+const ALL = 'Tutti contro tutti: chi abbatte un quartier generale prende un bottino.',
+  TWO = 'Due contro due: hai un alleato. Chi abbatte un quartier generale prende un bottino.';
 const V = (name, map, skill, tribe, text, extra) => ({ name, map, skill, tribe, text, ...extra });
 const W = (name, map, skill, tribes, text, extra) => ({ name, map, skill, tribes, rule: ALL, text, ...extra });
 // due contro due: la prima tribù dell'elenco è l'alleata del giocatore (ally: quanto è abile lei)
@@ -16,7 +16,7 @@ export const LEVELS = [
     tutorial: true,
   }),
   V('Il canyon', 'canyon', 0.145, 'frontiera', 'Un muro di roccia con tre passaggi stretti.'),
-  V('Cuore di cobalto', 'cuore', 0.195, 'frontiera', 'Poco cobalto a casa, molto di più altrove: va cercato.'),
+  V('Cuore di cobalto', 'cuore', 0.21, 'frontiera', 'Poco cobalto a casa, molto di più altrove: va cercato.'),
   V('Il fiume', 'fiume', 0.51, 'vespe', 'Due ponti, alle due estremità: difendine uno, attacca dall’altro.'),
   V('Boschi vecchi', 'boschi', 0.77, 'lame', 'Tre strade: quella in mezzo è la più corta, ricca e strettissima.'),
   V('La rocca', 'rocca', 0.16, 'testuggini', 'Un’altura al centro: da lassù si vede e si spara più lontano.'),

@@ -223,6 +223,19 @@ function bar(label, now, next, max, dec, unit = '', down) {
     '</i><span>' + show(next) + unit + '</span><em class="' + (same ? '' : good ? 'up' : 'dn') + '">' + (same ? '=' : (d > 0 ? '+' : '−') + show(Math.abs(d))) + '</em></div>'
   );
 }
+// danni al secondo contro un tipo di bersaglio: numero, barretta e differenza dal robot di adesso
+const AGAINST = ['Leggeri', 'Medi', 'Pesanti', 'Edifici', 'Volanti'];
+function cell(name, now, next) {
+  const a = Math.round(now),
+    b = Math.round(next),
+    c = a === b ? '' : b > a ? 'up' : 'dn',
+    w = (v) => Math.min(100, v);
+  return (
+    '<div>' + name + '<span>' + b + '</span><i><b style="width:' + w(Math.min(a, b)) + '%"></b>' +
+    (c && '<u class="' + c + '" style="left:' + w(Math.min(a, b)) + '%;width:' + Math.max(4, w(Math.max(a, b)) - w(Math.min(a, b))) + '%"></u>') +
+    '</i><em class="' + c + '">' + (c ? (b > a ? '+' : '−') + Math.abs(b - a) : '=') + '</em></div>'
+  );
+}
 
 export function renderTree() {
   if (!treeOpen) return;
@@ -254,13 +267,21 @@ export function renderTree() {
     I.pro.map((t) => '<p class="pro">' + t + '</p>').join('') +
     I.con.map((t) => '<p class="con">' + t + '</p>').join('');
   const N0 = now.W;
-  $('tCmp').textContent = k === deepest(tab) || !r ? 'Il tuo robot adesso' : 'Rispetto al tuo robot di adesso';
+  // nella scheda delle armi si vede sempre contro chi si fa danno; il resto compare solo se questa scelta lo cambia
+  const same = (a, b, e) => Math.abs(a - b) < e,
+    mine = k === deepest(tab),
+    arm = tab === 'a',
+    dps = (w, i) => (w.dmg / w.cd) * w.mult[i],
+    hit = AGAINST.some((n, i) => !same(dps(N0, i), dps(W, i), 0.5)),
+    row = (show, label, a, b, e, ...o) => (show || !same(a, b, e) ? bar(label, a, b, ...o) : '');
+  $('tCmp').textContent = (arm || hit ? 'Danni al secondo contro' : 'Il robot') + (mine || !r ? '' : ' (rispetto ad adesso)');
   $('tBars').innerHTML =
-    bar('Danni/s', N0.dmg / N0.cd, W.dmg / W.cd, 75, 0) +
-    bar('Gittata', N0.range, W.range, 14, 1) +
-    bar('Colpi/s', 1 / N0.cd, 1 / W.cd, 9, 1) +
-    bar('Corazza', now.hp, M.D.hp, 900, 0) +
-    bar('Velocità', now.speed, M.D.speed, 5.6, 1) +
+    (arm || hit ? '<div class="vs">' + AGAINST.map((n, i) => cell(n, dps(N0, i), dps(W, i))).join('') + '</div>' : '') +
+    row(arm, 'Gittata', N0.range, W.range, 0.05, 14, 1) +
+    row(arm && mine, 'Colpi/s', 1 / N0.cd, 1 / W.cd, 0.05, 14, 1) +
+    row(false, 'Area', N0.splash ? N0.splash[0] : 0, W.splash ? W.splash[0] : 0, 0.05, 4, 1) +
+    row(!arm, 'Corazza', now.hp, M.D.hp, 0.5, 900, 0) +
+    row(!arm, 'Velocità', now.speed, M.D.speed, 0.05, 5.6, 1) +
     bar('Prezzo', now.cost, M.D.cost, 420, 0, '', true);
   let label = 'Scegli' + GEM + (r ? r.cost : ''),
     cls = 'gold';

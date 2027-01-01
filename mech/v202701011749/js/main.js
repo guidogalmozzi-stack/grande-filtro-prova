@@ -388,7 +388,7 @@ function gameEvents(events) {
     } else if (e.t === 'out') {
       if (e.team === ME) continue;
       const r = rivals(G.L)[e.team - 1];
-      note(tribeOf(r.tribe).name + (r.ally ? ', tuoi alleati: eliminati' : ': eliminati!'), { good: !r.ally, alert: r.ally, ms: 7000 });
+      note(tribeOf(r.tribe).name + (r.ally ? ', tuoi alleati: eliminati' : ': eliminati!') + (e.loot && e.loot[ME] ? ' Bottino: +' + e.loot[ME] + ' di cobalto' : ''), { good: !r.ally, alert: r.ally, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
     } else if (e.t === 'still') {
