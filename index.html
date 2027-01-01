@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<script>window.GF_BUILD = "myd2z0dn"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
+<script>window.GF_BUILD = "myd3k5h2"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <style>html{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#0f1d29;color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -25468,6 +25468,13 @@ const TELE = (() => {
       trattati: st.treaties || {}, quota: trShare(st), interventi_nuovi: Object.keys(st.acts).filter((id) => st.acts[id].y0 === st.year || st.acts[id].y === st.year), notizie: news,
     };
   }
+  /* dove ci si ferma e con quale strategia (1 gennaio 2027, richiesta di Guido): in pausa, uscita e fine partita si mandano gli
+     interventi nell'ordine in cui sono partiti con l'anno, le regioni e, nell'addestramento, il passo della guida */
+  function path() {
+    const y = (a) => a.y0 || a.y || 2026;
+    return { strategia: Object.entries(st.acts).sort((p, q) => y(p[1]) - y(q[1])).map(([id, a]) => [id, y(a)]),
+      regioni: Object.values(st.regions).map((r) => [r.id, Math.round(r.stab), r.controlled ? "dentro" : r.exit ? "uscita" : "anarchia"]), passo: tut ? tut.step : null, lingua: LANG, app: window.GF_APP ? 1 : 0 };
+  }
   function send(type, extra) {
     if (!URL || !st || !on()) return;
     if (window.GF_APP && type === "anno") return; // nell'app pubblica solo inizio e fine partita: una riga per partita, non una all'anno
@@ -25477,6 +25484,7 @@ const TELE = (() => {
       fondi: Math.round(st.funds), int: Object.keys(st.acts).length, anarchia: rs.filter((r) => !r.controlled && !r.exit).length,
       uscite: rs.filter((r) => r.exit).length, min: Math.round((st.rt || 0) / 60000), x: extra || {} };
     // ogni anno tutti i dati che servono per capire una partita (7 novembre 2026, richiesta di Guido: il foglio deve registrare tutto)
+    if (type === "pausa" || type === "uscita" || type === "fine") Object.assign(d.x, path());
     if (type === "anno" || type === "fine") Object.assign(d.x, detail());
     if (type === "fine") d.x.storia = (st.hist || []).map((h) => [h.y, Math.round(h.ws)]); // la stabilità anno per anno in una riga sola
     q.push(JSON.stringify(d)); if (q.length > 400) q.splice(0, q.length - 400); keep(); pump();
