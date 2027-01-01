@@ -133,9 +133,11 @@ export class AI {
   // partita salvata prima di una versione nuova: le capacità sono quelle del livello di oggi
   tune(q) {
     this.sly = q.sly;
+    if (!!this.wise === !!q.wise) return;
     this.wise = !!q.wise;
     this.fails = this.fails || 0;
     this.P = this.params();
+    this.keepTiny();
     this.adapt();
   }
   params() {
