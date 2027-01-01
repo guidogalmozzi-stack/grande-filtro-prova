@@ -66,6 +66,7 @@ export function render() {
   if (!on) {
     if (sig !== 'off') box.innerHTML = '';
     box.classList.add('hidden');
+    $('topstack').classList.remove('down', 'side');
     sig = 'off';
     return;
   }

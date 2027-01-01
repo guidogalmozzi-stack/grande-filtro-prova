@@ -83,7 +83,7 @@ export const RESEARCH = {
   reattore: end('fortezza', 'Reattore', { hp: 1.25, speed: 1.18, regen: 0.015, cost: 70 }, 'Si ripara da solo e cammina di più', 'Molto caro', 420, 50),
   panzer: end('motori', 'Panzer', { hp: 1.38, cost: 65 }, 'Corazza enorme al passo dei medi', 'Molto caro'),
   turbina: end('motori', 'Turbina', { speed: 1.22, hp: 1.12, cost: 55 }, 'Un pesante veloce come un medio leggero', 'Corazza quasi uguale'),
-  fantasma: end('caccia', 'Fantasma', { speed: 1.2, hp: 1.14, cost: 45 }, 'Colpisce e sparisce', 'Corazza sottile'),
+  fantasma: end('caccia', 'Saetta', { speed: 1.2, hp: 1.14, cost: 45 }, 'Ancora più veloce: colpisce e scappa', 'Corazza sottile'),
   intercettore: end('caccia', 'Intercettore', { hp: 1.18, cost: 50 }, 'Regge il fuoco un po’ più a lungo', 'Non diventa più veloce'),
   incrociatore: end('bombardiere', 'Incrociatore', { hp: 1.24, cost: 65 }, 'Il volante più resistente', 'Lento e carissimo'),
   vento: end('bombardiere', 'Vento di coda', { speed: 1.3, hp: 1.12, cost: 50 }, 'Bombardiere che tiene il passo', 'Corazza quasi uguale'),

@@ -8,7 +8,7 @@ import * as libera from './libera.js';
 import { tribeOf } from './tribes.js';
 import { setTeamColor } from './render.js';
 import { STEPS, newsSteps } from './guide.js';
-import { NEWS } from './passi.js';
+import { NEWS, MULTI } from './passi.js';
 import * as gruppi from './gruppi.js';
 import * as registro from './registro.js';
 import * as store from './save.js';
@@ -207,7 +207,7 @@ function startMatch(level, saved) {
   if (saved) {
     const x = saved.extra;
     sim = G.sim = saved.sim;
-    rivals(L).forEach((q, i) => sim.ais[i + 1] && (sim.ais[i + 1].sly = q.sly)); // partite salvate prima di questa versione
+    rivals(L).forEach((q, i) => sim.ais[i + 1] && sim.ais[i + 1].tune(q)); // partite salvate prima di questa versione
     G.groups = x.groups || gruppi.fresh();
     G.stats = Object.assign({ orders: 0, panned: 0, attacks: 0, rally: 0, selAll: 0 }, x.stats);
     G.guide = x.guide || null;
@@ -218,11 +218,12 @@ function startMatch(level, saved) {
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides, stage: L.free ? 0 : +params.get('stage') || G.level + 1 }); // stage: prove, per avere tutte le funzioni a qualsiasi livello
     G.groups = gruppi.fresh();
-    rivals(L).forEach(({ tribe, skill, keen, sly }, i) => {
+    rivals(L).forEach(({ tribe, skill, keen, sly, wise }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         keen,
         sly,
+        wise,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,
@@ -760,9 +761,12 @@ function showMenu() {
     $('continueSub').textContent = (sv.free ? 'Partita libera' : 'Livello ' + (sv.level + 1)) + ' · ' + sv.name + ' · ' + fmtTime(sv.time);
   $('playBtn').classList.toggle('green', !sv);
   $('playTxt').textContent = 'Campagna';
+  $('multiBtn').classList.toggle('off', !multiOpen());
+  $('multiSub').textContent = multiOpen() ? '' : 'dal livello ' + MULTI;
   showDataChoice();
   show('start', true);
 }
+const multiOpen = () => progress.unlocked >= MULTI;
 // registro delle partite: si chiede una volta sola, poi si cambia nelle impostazioni
 function showDataChoice() {
   const ask = registro.available && !registro.asked();
@@ -942,6 +946,11 @@ $('freeRows').addEventListener('click', (e) => {
 });
 $('multiBtn').addEventListener('click', () => {
   snd.unlock();
+  if (!multiOpen()) {
+    snd.play('error');
+    $('multiSub').textContent = 'Prima arriva al livello ' + MULTI + ' della campagna';
+    return;
+  }
   snd.play('click');
   renderFree();
   show('start', false);
