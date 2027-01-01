@@ -69,4 +69,4 @@ export const LEVELS = [
   W('Il cuore di tutto', 'cuoretutto', 0.95, ['specchio', 'falchi', 'mercanti'], 'La mappa più grande: scegli in che ordine batterli.'),
 ];
 // avversari (e alleato) di un livello, nell'ordine delle squadre dalla 1 in poi: tribù, abilità e (dal livello 7) prontezza nel punire gli errori
-export const rivals = (L) => (L.tribes || [L.tribe]).map((tribe, i) => ({ tribe, skill: L.sides && L.sides[i + 1] === L.sides[0] ? L.ally : L.skill, ally: !!L.sides && L.sides[i + 1] === L.sides[0], keen: LEVELS.includes(L) ? LEVELS.indexOf(L) >= 6 : L.skill >= 0.4, sly: Math.max(0, LEVELS.indexOf(L) - 33) }));
+export const rivals = (L) => (L.tribes || [L.tribe]).map((tribe, i) => ({ tribe, skill: L.sides && L.sides[i + 1] === L.sides[0] ? L.ally : L.skill, ally: !!L.sides && L.sides[i + 1] === L.sides[0], keen: LEVELS.includes(L) ? LEVELS.indexOf(L) >= 6 : L.skill >= 0.4, sly: Math.max(0, LEVELS.indexOf(L) - 33), wise: LEVELS.indexOf(L) >= 17 }));

@@ -84,6 +84,8 @@ export class AI {
     this.tribe = opts.tribe || 'frontiera';
     this.keen = !!opts.keen; // sveglio: approfitta degli errori di chi ha davanti (dal livello 7 in poi)
     this.sly = opts.sly || 0; // dal livello 35: quante mosse conosce contro chi colpisce da lontano (furbo.js)
+    this.wise = !!opts.wise; // dal livello 18: impara dagli attacchi falliti e non tiene fermo il cobalto
+    this.fails = 0; // ondate finite male di fila
     this.P = this.params();
     this.rng = makeRng(seed * 7919 + team * 104729 + 13);
     if (opts.restore) {
@@ -128,6 +130,16 @@ export class AI {
     this.setRally();
   }
 
+  // partita salvata prima di una versione nuova: le capacità sono quelle del livello di oggi
+  tune(q) {
+    this.sly = q.sly;
+    if (!!this.wise === !!q.wise) return;
+    this.wise = !!q.wise;
+    this.fails = this.fails || 0;
+    this.P = this.params();
+    this.keepTiny();
+    this.adapt();
+  }
   params() {
     const P = styleParams(this.skill, this.tribe);
     // la seconda miniera si apre presto; le Vespe no: loro puntano tutto sull'attacco
@@ -140,6 +152,11 @@ export class AI {
     if (!s.can('torri')) P.turretLv = 1;
     if (!s.can('officina')) P.fix = false;
     if (!s.can('laboratorio')) P.labT = 1e9;
+    if (this.wise) {
+      P.armyMax = Math.min(CAP, P.armyMax + 3);
+      P.waveMax = P.armyMax - 1;
+      P.research = Math.max(P.research, Math.min(4, steps(s.stage)));
+    }
     if (P.fort && !s.can('albero')) P.armyMax = 13; // senza specializzazioni venti pesanti insieme non si fermerebbero
     return P;
   }
@@ -386,7 +403,8 @@ export class AI {
       tors = s.buildings.filter((b) => b.team === this.team && isTurret(b.type)),
       fields = s.knownFields(this.team),
       labs = this.mine('laboratorio', true);
-    const wantTurrets = now < (P.earlyTurret ? 45 : 70) ? 0 : Math.min(P.turrets, 1 + Math.floor(now / P.turretT));
+    const wantTurrets = now < (P.earlyTurret ? 45 : 70) ? 0 : Math.min(P.turrets, 1 + Math.floor(now / P.turretT)) + (now > 240 ? this.idle() : 0),
+      wantFabs = P.factories + Math.min(3, this.idle());
     // campi con cristalli vicino a una mia raffineria
     let activeRefs = 0;
     for (const r of refsAll) {
@@ -415,12 +433,12 @@ export class AI {
         if (activeRefs < wantRefs) wants.push('raffineria');
         if (!labs.length && (now > P.labT || (this.skill >= 0.3 && now > 75 && T.money > 700))) wants.push('laboratorio'); // con il cobalto fermo si studia subito
         if (tors.length < wantTurrets) wants.push('torretta');
-        if (fabs.length && fabs.length < P.factories && Object.keys(T.tech).length > 1 && T.money > 300) wants.push('fabbrica');
+        if (fabs.length && fabs.length < wantFabs && Object.keys(T.tech).length > 1 && T.money > 300) wants.push('fabbrica');
       }
     } else if (!fabs.length) wants.push('fabbrica');
     else if (!refsAll.length) wants.push('raffineria');
     else {
-      if (rich && fabs.length < P.factories) wants.push('fabbrica');
+      if (rich && fabs.length < wantFabs) wants.push('fabbrica');
       if (activeRefs < wantRefs && (calm || (!activeRefs && this.skill >= 0.2))) wants.push('raffineria');
       if (tors.length < wantTurrets) wants.push('torretta');
       if (!labs.length && now > P.labT) {
@@ -430,7 +448,7 @@ export class AI {
       }
       if (
         !rich &&
-        fabs.length < P.factories &&
+        fabs.length < wantFabs &&
         now > (P.smart ? 180 : 260) &&
         T.money > 330 + fabs.length * 120 &&
         safe
@@ -581,7 +599,7 @@ export class AI {
       if (far.length)
         spot = this.findSpot(want, far[0].x, far[0].y, 3, 6, (this.enemyGuess || this.rally).x, (this.enemyGuess || this.rally).y);
       // se accanto alla miniera non c'è posto non se ne accumulano altre in casa
-      if (!spot && tors.length < P.turrets) {
+      if (!spot && tors.length < P.turrets + this.idle()) {
         const side = tors.length ? (tors.length % 2 ? 0.7 : -0.7) : 0;
         const a = Math.atan2(this.rally.y - this.home.y, this.rally.x - this.home.x) + side;
         spot = this.findSpot(want, this.home.x + Math.cos(a) * 7, this.home.y + Math.sin(a) * 7, 0, 5);
@@ -628,7 +646,7 @@ export class AI {
   lastStep(tech) {
     const s = this.sim,
       T = s.teams[this.team];
-    if (this.P.research < 4 || this.skill < 0.4 || s.mechCount(this.team) < Math.min(10, this.armyCap() - 2)) return '';
+    if (this.P.research < 4 || (this.skill < 0.4 && !this.wise) || s.mechCount(this.team) < Math.min(10, this.armyCap() - 2)) return '';
     const tips = this.tree().filter((k) => RESEARCH[k].step === 2 && tech[k]);
     this.ends = this.ends || {};
     for (const k of tips) {
@@ -650,11 +668,17 @@ export class AI {
       volante: ['supermitra', 'pesante', 'canna', 'fortezza'],
     }[top];
   }
+  // quanto cobalto è rimasto fermo, oltre a ciò che serve: 0 niente, poi 1, 2, 3…
+  idle() {
+    return this.wise ? Math.max(0, Math.min(5, Math.floor((this.sim.teams[this.team].money - 600) / 400))) : 0;
+  }
   // solo la tribù che impara torna sui suoi passi, pagando come il giocatore: le altre restano fedeli al loro stile
   rethink() {
     const s = this.sim,
       T = s.teams[this.team];
-    if (!tribeOf(this.tribe).adapt || !this.path || !this.path.length || (this.turns || 0) >= 2 || s.time - (this.turnAt || 0) < 150) return false;
+    if (!tribeOf(this.tribe).adapt || !this.path || !this.path.length || (this.turns || 0) >= 2 + (this.wise ? 1 : 0) || s.time - (this.turnAt || 0) < 150) return false;
+    // due ondate infrante contro le torrette: armi che le colpiscono da fuori tiro
+    const siege = this.wise && this.fails >= 2 && !this.sieged && this.path[0] !== 'missili';
     const n = {};
     let all = 0;
     for (const e of this.seen.values())
@@ -663,14 +687,16 @@ export class AI {
         all++;
       }
     const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
-    if (all < 5 || n[top] < all * 0.7) return false;
-    const want = this.answer(top),
+    if (!siege && (all < 5 || n[top] < all * 0.7)) return false;
+    const want = siege ? ['missili', '', 'assedio'] : this.answer(top),
       gun = want[0];
     if (this.path[0] === gun) return false;
     // cambia solo l'arma: rifare anche la base costerebbe troppo
     const B = backOf(T.tech, this.path[0]);
     if (B && (T.money < B.cost + RESEARCH[gun].cost || !s.cmd(this.team, { c: 'back', key: this.path[0] }).ok)) return false;
     this.path = [gun, this.path[1], want[2], this.path[3]];
+    if (siege) this.sieged = true;
+    this.ends = {};
     this.turns = (this.turns || 0) + 1;
     this.turnAt = s.time;
     return true;
@@ -729,7 +755,7 @@ export class AI {
     const s = this.sim,
       T = s.teams[this.team],
       b = this.mine('centro')[0];
-    if (!b || b.up || !s.can('sede') || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 10)) return;
+    if (!b || b.up || !s.can('sede') || this.skill < 0.25 || this.state === 'defend' || nMech < 6 || b.mods.length >= Math.floor(this.skill * 10) + 2 * this.idle()) return;
     const n = (k) => b.mods.filter((m) => m === k).length,
       has = n,
       hide = String(s.mapId).startsWith('libera:') && this.skill >= 0.5 && !has('invisibile') && s.time < 480,
@@ -940,8 +966,9 @@ export class AI {
   lostWave() {
     if (!this.P.smart || !this.waveV) return;
     this.needV = this.sim.teams[this.team].stats.bKills - this.waveK >= 2 ? 0 : this.waveV * 1.5;
+    this.fails = this.needV ? this.fails + 1 : 0;
     // solo i più intelligenti, dopo un attacco fallito, la volta dopo provano da un'altra parte
-    if (this.needV && this.skill >= 0.8 && !this.P.mass && this.target) this.bad = { x: this.target.x, y: this.target.y, t: this.sim.time };
+    if (this.needV && (this.skill >= 0.8 || this.wise) && !this.P.mass && this.target) this.bad = { x: this.target.x, y: this.target.y, t: this.sim.time };
     this.waveV = 0;
   }
   siege(army, cx, cy) {
@@ -1088,7 +1115,7 @@ export class AI {
         );
         if (income || !this.incT) this.incT = now;
         const broke = s.teams[team].money < Math.max(100, s.designNow(team).cost) && !income; // non può più comprare robot
-        this.allIn = !this.hold && !this.tiny && (P.fort ? now - this.incT > 100 && s.teams[team].money < s.designNow(team).cost : (broke && (!P.smart || now - this.incT > 60)) || now - this.nextAttackT > (this.needV ? 240 : 120));
+        this.allIn = !this.hold && !this.tiny && (P.fort ? now - this.incT > 100 && s.teams[team].money < s.designNow(team).cost : (broke && (!P.smart || now - this.incT > 60)) || now - this.nextAttackT > (this.needV ? (this.wise ? 420 : 240) : 120));
         // chi è abile confronta le proprie forze con quelle che ha visto del nemico
         let strongEnough = true;
         if (P.smart && !this.allIn && !P.mass && !P.fort) {
@@ -1107,7 +1134,8 @@ export class AI {
         // l'esercito finito parte quando è tutto radunato; dopo un minuto, anche se qualcuno è rimasto indietro
         const whole = this.ready() && s.mechCount(team) >= this.armyCap() - 1;
         if (!whole || !this.wholeT) this.wholeT = whole ? now : 0;
-        const enough = P.fort && !this.allIn ? whole && (ready >= army.length - 2 || now - this.wholeT > 60) : ready >= need || full || (this.allIn && ready >= Math.min(P.smart && now - this.incT < 60 ? 5 : 2, army.length) && (!P.smart || ready >= 3 || now - this.incT > 60));
+        const again = this.wise && this.fails && !this.allIn && !this.allInOnce && !P.mass; // dopo un fallimento, solo con l'esercito quasi al completo
+        const enough = again ? full || ready >= this.armyCap() - 3 : P.fort && !this.allIn ? whole && (ready >= army.length - 2 || now - this.wholeT > 60) : ready >= need || full || (this.allIn && ready >= Math.min(P.smart && now - this.incT < 60 ? 5 : 2, army.length) && (!P.smart || ready >= 3 || now - this.incT > 60));
         const open = now < this.nextAttackT || !strongEnough || !enough ? this.chance(army, cx, cy) : null;
         if (open) this.chanceT = now + 60;
         if (open || (!this.hold && now >= this.nextAttackT && strongEnough && enough)) {
