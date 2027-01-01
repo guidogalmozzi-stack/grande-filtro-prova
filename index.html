@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<script>window.GF_BUILD = "mxw9ev1y"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
+<script>window.GF_BUILD = "myd2z0dn"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <style>html{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#0f1d29;color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -112,6 +112,7 @@ button.chip { font: inherit; color: inherit; text-align: left; cursor: pointer; 
 /* niente puntini (18 novembre 2026, richiesta di Guido): se la fila non ci sta, le scritte si rimpiccioliscono */
 .tl.tight .chip { padding: 3px 6px; } .tl.tight .chip .k { font-size: 10px; letter-spacing: .04em; } .tl.tight .chip .v { font-size: 12px; } .tl.tight .chip .v small { font-size: 10px; }
 .tl.tighter .chip { padding: 2px 5px; } .tl.tighter .chip .k { font-size: 9px; letter-spacing: 0; } .tl.tighter .chip .v { font-size: 11px; } .tl.tighter .chip .v small { font-size: 9px; }
+.narrow .tl .chip { padding: 3px 5px; } .narrow .tl .chip .k, .narrow .tl.tight .chip .k, .narrow .tl.tighter .chip .k { font-family: var(--font-d); font-size: 10px; letter-spacing: 0; }
 .tr { top: max(8px, env(safe-area-inset-top, 0px)); right: var(--gr); }
 .datebox { background: rgba(21,38,52,.93); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px 4px 12px; display: flex; align-items: center; gap: 8px; }
 .datebox .d { font-family: var(--font-d); font-weight: 600; font-size: 21px; letter-spacing: .04em; min-width: 82px; }
@@ -540,13 +541,14 @@ select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--l
 .diff b { font-family: var(--font-d); font-size: 24px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; line-height: 1; }
 .diff .tagl { font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--lc); }
 .diff .txt { font-size: 13px; color: var(--muted); line-height: 1.35; min-height: 2.7em; }
-.diff dl { margin: 2px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
+.diff dl { margin: 2px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
 .diff dt { color: var(--muted); }
 .diff dd { margin: 0; font-family: var(--font-m); text-align: right; }
 .compact .diff .txt { display: none; } .compact .diff .emb { width: 50px; height: 50px; } .compact .diff b { font-size: 21px; }
 @media (max-width: 560px) { .diffs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* telefono in orizzontale: tutto in una schermata, senza scorrere */
 @media (max-height: 460px) { #menuDiff .body { padding-top: 8px; padding-bottom: 8px; } .diffs { gap: 8px; } .diff { padding: 8px 9px 7px; gap: 3px; } .diff .emb { width: 40px; height: 40px; margin: 0 0 -2px -3px; } .diff b { font-size: 19px; } .diff .txt { font-size: 13px; min-height: 0; } .diff dl { font-size: 13px; padding-top: 4px; } .diff[aria-pressed="true"] { transform: none; } }
+.narrow .diff dt { letter-spacing: -.02em; } .narrow .diff dd { font-family: var(--font-b); font-size: 12px; } .narrow .diff dl { font-size: 12px; gap: 3px 4px; } .narrow .diff b { font-size: 17px; letter-spacing: .02em; } /* telefoni piccoli: valori interi */
 .pickbar { position: absolute; z-index: 9; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom, 0px)); width: min(560px, calc(100% - 20px)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
 .pickbar .t { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); line-height: 1.35; }
 .pickbar .t b { display: block; color: var(--fg); font-family: var(--font-d); font-size: 18px; font-weight: 600; letter-spacing: .03em; }
@@ -559,6 +561,7 @@ select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--l
 .compact .opbox .funds .v { font-size: 15px; } .compact .opbox button, .compact .worldbtn { font-size: 15px; } .compact .worldbtn { padding: 8px 12px; }
 .compact .regstrip { padding: 4px 8px; } .compact .regstrip .nm { font-size: 15px; }
 .compact .tabs button { font-size: 15px; padding: 5px 8px; }
+.compact .tabs.fit button { font-size: calc(15px * var(--tk, 1)); padding: 5px calc(8px * var(--tk, 1)); min-height: 36px; }
 .narrow .tl { max-width: 62%; }
 .sound { background: rgba(21,38,52,.93); border: 1px solid var(--line); border-radius: 8px; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); padding: 0; }
 .sound svg { width: 18px; height: 18px; }
@@ -24455,7 +24458,7 @@ function renderActs() {
     <div class="acts${actTab === "sintesi" ? " wide" : ""}"><div class="treebox${actTab === "sintesi" ? " sum" : ""}" style="--tint:${tint}">${actTab === "sintesi" ? `<div class="sumlist" id="sumList"></div>` : `<div class="treewrap" id="treewrap"><svg id="tree" preserveAspectRatio="xMidYMid meet"></svg></div>`}</div><div class="detail" id="detail"></div></div>
     <div class="foot"><span>${tr("Fondi")}${infoBtn("funds")} <b style="${st.funds < 0 ? "color:#f0a597" : ""}">${fmt(st.funds, 1)}</b> <em class="delta" id="dFunds"></em></span><span class="budgetbtn" role="button" tabindex="0" data-budget aria-label="${tr("Entrate e spese dell'Autorità")}">${tr("Saldo")}${infoBtn("saldo")} <b style="${netYear() < 0 ? "color:#f0a597" : ""}">${sign(netYear())}${tr("/anno")}</b> <em class="delta" id="dNet"></em></span></div>`;
   wireClose(root);
-  { const t = root.querySelector(".tabs"); t.classList.add("fit"); let k = 1; t.style.setProperty("--tk", k); while (k > 0.85 && t.scrollWidth > t.clientWidth + 1) { k -= 0.05; t.style.setProperty("--tk", k.toFixed(2)); }
+  { const t = root.querySelector(".tabs"); t.classList.add("fit"); let k = 1; t.style.setProperty("--tk", k); while (k > 0.76 && t.scrollWidth > t.clientWidth + 1) { k -= 0.05; t.style.setProperty("--tk", k.toFixed(2)); }
     const more = () => t.classList.toggle("more", t.scrollLeft + t.clientWidth < t.scrollWidth - 2); more(); t.onscroll = more;
     const on = t.querySelector('[aria-pressed="true"]'); if (on && on.offsetLeft + on.offsetWidth > t.clientWidth) t.scrollLeft = on.offsetLeft - 20; more(); } // la scheda aperta resta sempre visibile
   for (const b of root.querySelectorAll("[data-c]")) b.onclick = () => { actTab = b.dataset.c; actNode = null; renderActs(); };
@@ -25504,7 +25507,9 @@ const TELE = (() => {
 
 /* ---------- ciclo del tempo ---------- */
 let last = performance.now(), acc = 0;
-function loop(now) {
+// un errore imprevisto in un mese di gioco non deve fermare per sempre il tempo: si annota e si va avanti (1 gennaio 2027)
+function loop(now) { try { step(now); } catch (e) { acc = 0; console.error(e); } requestAnimationFrame(loop); }
+function step(now) {
   const dtms = Math.min(250, now - last); last = now;
   if (phase === "play" && st && !st.over && !document.hidden) st.rt = (st.rt || 0) + dtms; // tempo reale passato in partita, anche a decidere
   if (phase === "play" && speed > 0 && !pending && !st.over && !tutHold() && !expiredEv()) {
@@ -25529,14 +25534,16 @@ function loop(now) {
     const spin = phase === "play" && speed > 0 && !pending && !openScreen && !moonMode;
     if (spin) { gRot += dtms * 0.006; drawGlobe(); }
   }
-  requestAnimationFrame(loop);
 }
 
 /* ---------- salvataggio automatico ----------
    La partita resta in memoria nel browser: chiudendo Safari si riprende da dove si era. */
 const SAVE_KEY = "gf-save-1";
 function save() { if (!st || st.over) return; try { localStorage.setItem(SAVE_KEY, saveState(st, pending && pending.id ? pending : null)); } catch (e) {} }
-function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} if (BR.cloud && BR.cloud.save) BR.cloud.save(SAVE_KEY, ""); }
+/* nell'app la partita in corso si copia anche nella memoria protetta del telefono quando si esce dal gioco (1 gennaio 2027): il
+   sistema può svuotare la memoria della pagina se lo spazio è poco, e cambiando telefono la partita si ritrova */
+function backupSave() { if (!BR.cloud || !BR.cloud.save) return; try { const t = localStorage.getItem(SAVE_KEY); if (t && t.length < 400000) BR.cloud.save(SAVE_KEY, t); } catch (e) {} }
 function loadSave() { try { const t = localStorage.getItem(SAVE_KEY); return t ? loadState(t) : null; } catch (e) { return null; } }
 function peekSave() { try { const t = localStorage.getItem(SAVE_KEY); if (!t) return null; const o = JSON.parse(t); return o && o.v === 2 && o.st && DIFF[o.st.diffId] ? { year: o.st.year, diffId: o.st.diffId } : null; } catch (e) { return null; } }
 /* progressi: per ogni scenario, record per difficoltà e governi con cui è stato vinto */
@@ -25616,12 +25623,13 @@ function mergeProg(a, b) {
    progressi, acquisti, premi e dati dei premi che valgono tra partite diverse; poi i premi già ottenuti si rimandano al servizio */
 function cloudSync() {
   const C = BR.cloud;
-  if (C && C.load) Promise.resolve(C.load(["gf-prog-2", "gf-owned", "gf-ach", "gf-ach-meta"])).then((v) => {
+  if (C && C.load) Promise.resolve(C.load(["gf-prog-2", "gf-owned", "gf-ach", "gf-ach-meta", SAVE_KEY])).then((v) => {
     if (!v) { achResend(); return; }
     try { if (v["gf-prog-2"]) setProg(mergeProg(getProg(), JSON.parse(v["gf-prog-2"]))); } catch (e) {}
     try { if (v["gf-owned"]) setOwned([...owned(), ...JSON.parse(v["gf-owned"])]); } catch (e) {}
     try { if (v["gf-ach"]) achSave([...achGot(), ...JSON.parse(v["gf-ach"])]); } catch (e) {}
     try { if (v["gf-ach-meta"]) { const a = achMeta(), b = JSON.parse(v["gf-ach-meta"]) || {}; achMetaSet({ acts: [...new Set([...(a.acts || []), ...(b.acts || [])])], ends: [...new Set([...(a.ends || []), ...(b.ends || [])])] }); } } catch (e) {}
+    try { if (v[SAVE_KEY] && !st && !localStorage.getItem(SAVE_KEY)) { localStorage.setItem(SAVE_KEY, v[SAVE_KEY]); if (phase === "title") showPhase("title"); } } catch (e) {} // la partita in corso, se su questo telefono non c'è
     if (["levels", "diff", "gov"].includes(phase)) showPhase(phase); // la schermata aperta si ridisegna con i progressi del cloud
     $("bRestore").hidden = !BR.store;
     achResend();
@@ -25631,6 +25639,19 @@ function cloudSync() {
 window.gfCloudReady = cloudSync;
 // dal ponte dell'app: il negozio ha detto quali governi sono già comprati (anche dopo una reinstallazione), o ha mandato i prezzi
 window.gfStoreOwned = (list) => { if (list && list.length) setOwned([...owned(), ...list]); if (phase === "gov") renderGovs(); };
+// tasto «indietro» di Android (1 gennaio 2027): chiude quello che è aperto; risponde false se non c'è niente da chiudere
+window.gfBack = () => {
+  const vis = (e) => e && !e.hidden && e.offsetParent !== null;
+  if ($("achX")) { $("achX").click(); return true; }
+  if (!$("settings").hidden) { $("settings").hidden = true; return true; }
+  if (!$("infoBox").hidden) { $("infoBox").hidden = true; return true; }
+  if (openScreen) { closeScreens(); return true; }
+  if (pending && pending.pause && $("pResume")) { $("pResume").click(); return true; }
+  const b = [...document.querySelectorAll("[data-back]")].find(vis);
+  if (b) { b.click(); return true; }
+  if (phase === "play") { if (!pending) $("bPause").click(); return true; }
+  return phase === "over";
+};
 window.gfStoreReady = () => { $("bRestore").hidden = !BR.store; if (phase === "gov") renderGovs(); };
 setTimeout(cloudSync, 0);
 function buy(pid) {
@@ -25659,6 +25680,7 @@ document.addEventListener("visibilitychange", () => {
   if (phase === "play" && speed > 0 && !pending) { savedSpeed = speed; speed = 0; hud(); }
 });
 window.addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => { if (document.hidden) { save(); backupSave(); } });
 
 /* ---------- messaggi brevi: interventi completati, regioni perse, novità ---------- */
 let seenLog = 0;
@@ -26226,9 +26248,10 @@ const music = (() => {
      dopo circa 10 secondi. Ora i brani si scaricano appena si apre il gioco, si conservano (Cache Storage) e si suonano dal
      telefono: il menu parte al primo tocco (prima l'iPhone non permette l'audio). */
   const CACHE = "gf-music-" + (window.GF_MUSIC_V || "1"), blobURL = {}, loading = {};
+  // nell'app i brani sono già dentro il telefono: niente copie (1 gennaio 2027)
   const trackURL = (name) => blobURL[name] || FILES + name + ".mp3";
   function cacheTrack(name) {
-    if (!FILES || blobURL[name] || loading[name] || typeof caches === "undefined") return loading[name] || Promise.resolve();
+    if (!FILES || window.GF_APP || blobURL[name] || loading[name] || typeof caches === "undefined") return loading[name] || Promise.resolve();
     const url = FILES + name + ".mp3";
     return (loading[name] = caches.open(CACHE).then(async (c) => {
       let res = await c.match(url);
