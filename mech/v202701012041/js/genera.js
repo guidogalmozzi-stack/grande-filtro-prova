@@ -427,6 +427,50 @@ function clear(m, N, p, r) {
     }
   return true;
 }
+// MORE: una volta e mezza il cobalto del disegno, così la partita non la decide la fine delle risorse e anche chi perde un esercito può rifarlo:
+// una miniera in più per ogni base, più o meno alla stessa distanza da casa, e tutte le altre più ricche fino al totale voluto.
+const MORE = 1.5;
+// twin: mappa simmetrica (le prime tre), la seconda miniera nuova è lo specchio della prima.
+export function enrich(m, N, homes, seed, twin) {
+  const r = rngOf(seed * 6101 + 29),
+    T = homes.length,
+    sum = (fs) => fs.reduce((a, f) => a + f.total, 0),
+    old = sum(m.fields),
+    walk = homes.map((h) => walkFrom(m, N, h.x, h.y)),
+    near = homes.map(() => []);
+  for (let k = 0; k < 2500; k++) {
+    const p = { x: 4.5 + r() * (N - 9), y: 4.5 + r() * (N - 9) };
+    if (!clear(m, N, p, 3.2) || m.fields.some((f) => dist(f, p) < 9)) continue;
+    const d = walk.map((w) => w[Math.floor(p.y) * N + Math.floor(p.x)]),
+      t = d.indexOf(Math.min(...d));
+    if (d[t] >= 17) near[t].push({ ...p, d: d[t] });
+  }
+  let best = null,
+    bs = 0.3; // oltre questo scarto non è più pari: meglio solo miniere più ricche
+  if (near.every((q) => q.length))
+    for (let k = 0; k < 400; k++) {
+      const set = near.map((q) => q[Math.floor(r() * q.length)]);
+      if (twin) set[1] = { ...set[0], x: N - set[0].x, y: N - set[0].y };
+      if (set.some((p, i) => set.some((q, j) => j > i && dist(p, q) < 9))) continue;
+      const ds = set.map((p) => p.d),
+        bad = Math.max(...ds) / Math.min(...ds) - 1;
+      if (bad < bs) {
+        bs = bad;
+        best = set;
+      }
+      if (bad < 0.06) break;
+    }
+  const amt = (old / T) * 0.18;
+  const turn = r() * 3.2;
+  if (best) for (const p of best) putField(m, N, p, 3, 2, twin ? turn : r() * 3.2, amt / RICH);
+  const first = best ? m.fields.slice(0, -T) : m.fields,
+    more = ((MORE + 1) * old - sum(m.fields)) / old; // il totale, meno ciò che sta già nelle miniere nuove
+  for (const f of first) {
+    const per = Math.round((m.crystal[f.cells[0]] * more) / 10) * 10;
+    for (const i of f.cells) m.crystal[i] = per;
+    f.total = per * f.cells.length;
+  }
+}
 // Sceglie dove mettere il cobalto e quanto. homes: i centri di comando.
 export function placeCobalt(m, N, homes, seed, opts = {}, land) {
   const r = rngOf(seed * 7919 + 13),

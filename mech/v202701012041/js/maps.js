@@ -3,7 +3,7 @@
 // Nessuna dipendenza da grafica o pagina.
 
 import { MORE_MAPS, FREE, freeMap } from './mappe.js';
-import { generate } from './genera.js';
+import { generate, enrich } from './genera.js';
 import { spread } from './zone.js';
 
 // Lato della mappa in celle. Ogni mappa ha il suo: buildMap() lo imposta, e chi importa N vede sempre quello attuale.
@@ -238,7 +238,8 @@ Object.assign(MAPS, MORE_MAPS);
 // la scheda di una mappa: della campagna, oppure un campo libero (il nome contiene tutto)
 export const mapDef = (id) => (String(id).startsWith('libera:') ? freeMap(id) : MAPS[id] || MAPS.altopiano);
 export { FREE };
-export function buildMap(id, seed = 1) {
+// poor: cobalto di prima, per riprendere le partite cominciate quando ce n'era meno
+export function buildMap(id, seed = 1, poor = false) {
   const free = String(id).startsWith('libera:'),
     key = free || MAPS[id] ? id : 'altopiano',
     def = mapDef(key);
@@ -248,6 +249,7 @@ export function buildMap(id, seed = 1) {
   m.n = N;
   m.look = def.look;
   m.bases = m.bases || bases();
+  if (!poor) enrich(m, N, m.bases.map((b) => ({ x: b.gx + 2, y: b.gy + 2 })), seed, !def.gen);
   m.soil = def.zone || free ? spread(m, N) : new Uint8Array(N * N);
   m.refs = m.refs || refs();
   return m;

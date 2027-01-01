@@ -333,10 +333,8 @@ function setPaused(p) {
   show('pause', G.menuOpen && playing());
   show('pausebanner', p && !G.menuOpen && playing());
   $('hud').classList.toggle('paused', p && !G.menuOpen);
-  // in pausa: tasto verde con il triangolo, cornice dorata attorno al campo
-  $('pauseBtn').classList.toggle('green', p);
-  $('pauseBtn').setAttribute('aria-label', p ? 'Riprendi' : 'Pausa e menu');
-  $('pauseIco').setAttribute('href', p ? '#i-play' : '#i-pause');
+  // in pausa: cornice dorata attorno al campo. Il tasto apre sempre il menu; per ripartire c'è Riprendi nel riquadro
+  $('pauseBtn').classList.toggle('on', p);
   if (p) saveNow();
 }
 function openPause() {
@@ -388,7 +386,7 @@ function gameEvents(events) {
     } else if (e.t === 'out') {
       if (e.team === ME) continue;
       const r = rivals(G.L)[e.team - 1];
-      note(tribeOf(r.tribe).name + (r.ally ? ', tuoi alleati: eliminati' : ': eliminati!'), { good: !r.ally, alert: r.ally, ms: 7000 });
+      note(tribeOf(r.tribe).name + (r.ally ? ', tuoi alleati: eliminati' : ': eliminati!') + (e.loot && e.loot[ME] ? ' Bottino: +' + e.loot[ME] + ' di cobalto' : ''), { good: !r.ally, alert: r.ally, ms: 7000 });
     } else if (e.t === 'shot' || e.t === 'launch') {
       if (e.team === ME || R.seen(e.x, e.y)) G.fightT = sim.time;
     } else if (e.t === 'still') {
@@ -660,8 +658,7 @@ $('guideSkip').addEventListener('click', () => {
 // ---------------------------------------------------------------- pulsanti del gioco
 $('pauseBtn').addEventListener('click', () => {
   snd.play('click');
-  if (G.paused) setPaused(false);
-  else openPause();
+  openPause();
 });
 $('bannerMenu').addEventListener('click', () => {
   snd.play('click');
