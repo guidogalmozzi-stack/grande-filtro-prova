@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<script>/* tablet grandi in orizzontale: la pagina si disegna larga 1024 e si ingrandisce, così i testi non sono minuscoli (1 gennaio 2027) */
+(function () { var m = document.querySelector('meta[name="viewport"]'), base = m.content, touch = navigator.maxTouchPoints > 1;
+function f() { var a = Math.max(screen.width, screen.height), b = Math.min(screen.width, screen.height), land = matchMedia("(orientation: landscape)").matches;
+m.content = touch && b >= 700 && a > 1100 && land ? "width=1024, viewport-fit=cover, user-scalable=no" : base; }
+f(); window.addEventListener("orientationchange", function () { setTimeout(f, 50); }); })();</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +17,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<script>window.GF_BUILD = "myd4lz4s"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
+<script>window.GF_BUILD = "myd54me6"; window.GF_MUSIC = "music/"; window.GF_MUSIC_V = "17bhdiu";window.GF_STATS = "https://script.google.com/macros/s/AKfycbwujK8fCcmxb92V2Ee9CjHsVrkkUKsydOtTVvNiYxRoQUUujd6lBGqLfir0RY4fTKnwAQ/exec";</script>
 <style>html{padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#0f1d29;color-scheme:dark}body{margin:0;font-family:system-ui,-apple-system,sans-serif;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -443,6 +448,8 @@ select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--l
 .achin ul { list-style: none; margin: 0; padding: 6px 14px 12px; overflow-y: auto; overscroll-behavior: contain; }
 .achin li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); color: var(--muted); } .achin li.ok { color: var(--fg); }
 .achin li .s { font-size: 18px; line-height: 1.2; color: var(--muted); } .achin li.ok .s { color: var(--accent); } .achin li small { display: block; font-size: 13px; color: var(--muted); }
+.consent.write textarea { display: block; width: 100%; box-sizing: border-box; height: 104px; max-height: 34vh; resize: none; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: 16px/1.4 var(--font-b); user-select: text; -webkit-user-select: text; }
+.consent.write h3 { margin: 0 0 4px; font-family: var(--font-d); font-size: 20px; color: var(--fg); } .consent.write .wst { color: var(--muted, #9db0bf); }
 .consent p { margin: 0 0 8px; font-size: 14px; } .consent .linkbtn { min-height: 40px; padding: 8px 12px; } .consent .crow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .consent .buy { margin: 0; padding: 8px 14px; font-size: 14px; }
 .lockbox { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); font-size: 13px; }
 .lockbox p { margin: 0 0 8px; } .lockbox .buyrow { display: flex; gap: 8px; flex-wrap: wrap; } .lockbox .buy { margin: 0; padding: 8px 12px; font-size: 14px; }
@@ -814,6 +821,7 @@ select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--l
       <div class="setrow" id="langRow"><span>Lingua</span><span class="langs" id="langBtns" data-dyn></span></div>
       <p class="setnote" id="langNote" data-dyn></p>
       <button type="button" class="mbtn" id="bRestore" hidden>Ripristina acquisti</button>
+      <button type="button" class="mbtn" id="bWrite" hidden>Scrivici</button>
       <button type="button" class="mbtn" id="bPrivacy">Privacy</button>
       <p class="setnote">Cartina: Natural Earth (pubblico dominio). Città e popolazioni: GeoNames (licenza CC BY 4.0).</p>
       <button type="button" class="mbtn" id="settingsOk">Chiudi</button>
@@ -22006,6 +22014,13 @@ for (const D of [LANG_EN, LANG_ES, LANG_FR, LANG_DE, LANG_PT]) for (const k of [
   if (D[k] && !D[lo]) D[lo] = D === LANG_DE ? D[k] : D[k][0].toLowerCase() + D[k].slice(1); // in tedesco i nomi restano maiuscoli
 }
 
+/* «Scrivici» nelle impostazioni (1 gennaio 2027) */
+Object.assign(LANG_EN, {"Scrivici": "Write to us", "Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.": "Suggestions, problems, things that don't convince you: we read everything. The message is anonymous and we can't reply. Don't include personal data.", "Il tuo messaggio": "Your message", "Invia": "Send", "Invio…": "Sending…", "Messaggio inviato. Grazie!": "Message sent. Thank you!", "Invio non riuscito. Controlla la connessione e riprova.": "Sending failed. Check your connection and try again."});
+Object.assign(LANG_ES, {"Scrivici": "Escríbenos", "Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.": "Sugerencias, problemas, cosas que no te convencen: lo leemos todo. El mensaje es anónimo y no podemos responder. No escribas datos personales.", "Il tuo messaggio": "Tu mensaje", "Invia": "Enviar", "Invio…": "Enviando…", "Messaggio inviato. Grazie!": "Mensaje enviado. ¡Gracias!", "Invio non riuscito. Controlla la connessione e riprova.": "No se pudo enviar. Comprueba la conexión e inténtalo de nuevo."});
+Object.assign(LANG_FR, {"Scrivici": "Écris-nous", "Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.": "Suggestions, problèmes, choses qui ne te convainquent pas : nous lisons tout. Le message est anonyme et nous ne pouvons pas répondre. N'indique pas de données personnelles.", "Il tuo messaggio": "Ton message", "Invia": "Envoyer", "Invio…": "Envoi…", "Messaggio inviato. Grazie!": "Message envoyé. Merci !", "Invio non riuscito. Controlla la connessione e riprova.": "Échec de l'envoi. Vérifie ta connexion et réessaie."});
+Object.assign(LANG_DE, {"Scrivici": "Schreib uns", "Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.": "Vorschläge, Probleme, Dinge, die dich nicht überzeugen: Wir lesen alles. Die Nachricht ist anonym und wir können nicht antworten. Gib keine persönlichen Daten an.", "Il tuo messaggio": "Deine Nachricht", "Invia": "Senden", "Invio…": "Wird gesendet…", "Messaggio inviato. Grazie!": "Nachricht gesendet. Danke!", "Invio non riuscito. Controlla la connessione e riprova.": "Senden fehlgeschlagen. Prüfe die Verbindung und versuche es erneut."});
+Object.assign(LANG_PT, {"Scrivici": "Escreva para nós", "Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.": "Sugestões, problemas, coisas que não convencem você: lemos tudo. A mensagem é anônima e não podemos responder. Não escreva dados pessoais.", "Il tuo messaggio": "Sua mensagem", "Invia": "Enviar", "Invio…": "Enviando…", "Messaggio inviato. Grazie!": "Mensagem enviada. Obrigado!", "Invio non riuscito. Controlla la connessione e riprova.": "Não foi possível enviar. Verifique a conexão e tente de novo."});
+
 /* Frasi aggiunte con la revisione prima del lancio (22 novembre 2026), in tutte le lingue. */
 Object.assign(LANG_EN, {
   "Si sblocca vincendo questo scenario a difficile con il governo «{x}», oppure si compra: vale in tutti gli scenari.": "It unlocks by winning this scenario on hard with the “{x}” government, or you can buy it: it is valid in all scenarios.",
@@ -24711,7 +24726,7 @@ function renderRegion() {
       ? `<p class="note" style="margin:0">${tr("Nessun intervento ancora disponibile cambierebbe molto questa regione. Completa quelli in corso o sblocca nuovi rami.")}</p>`
       : `<div class="advice"><span class="eyebrow">${tr("Consiglio")}</span><b>${top.revoke ? tr("Annullare: {x}", { x: esc(tr(IBY[top.id].name)) }) : esc(tr(IBY[top.id].name))}</b>
           <span class="gain">${tr("Stabilità della regione: circa <em>+{x}</em> nei prossimi anni", { x: top.gain >= 1 ? Math.round(top.gain) : fmt(top.gain, 1) })}${top.world >= 0.5 ? " · " + tr("mondo +{x}", { x: fmt(top.world, 1) }) : ""}</span>
-          <button type="button" class="buy" data-go="${top.id}">${top.revoke ? tr("Vai all'intervento per annullarlo") : top.afford ? tr("Vai all'intervento") : tr("Vai all'intervento · servono {x} fondi", { x: top.cost })}</button></div>
+          <button type="button" class="buy" data-go="${top.id}">${top.revoke ? tr("Vai all'intervento per annullarlo") : top.afford ? tr("Vai all'intervento") : tr("Vai all'intervento · servono {x} fondi", { x: fmt(top.cost, top.cost % 1 ? 1 : 0) })}</button></div>
         ${more.length ? `<p class="note" style="margin:8px 0 4px">${tr("Aiutano anche:")}</p><div class="acts2">${more.map((o) => `<button type="button" class="chipbtn" data-go="${o.id}">${o.revoke ? tr("Annullare") + " " : ""}${esc(tr(SHORT[o.id] || IBY[o.id].name))} <small>+${o.gain >= 1 ? Math.round(o.gain) : fmt(o.gain, 1)}</small></button>`).join("")}</div>` : ""}`;
   setTimeout(() => { const b = $("bRecon"); if (b) b.onclick = () => { if (!reconquer(st, sel)) { save(); renderRegion(); hud(); } }; }, 0);
   root.innerHTML = headHTML(esc(tr(R.name))) + `
@@ -25651,6 +25666,7 @@ window.gfStoreOwned = (list) => { if (list && list.length) setOwned([...owned(),
 window.gfBack = () => {
   const vis = (e) => e && !e.hidden && e.offsetParent !== null;
   if ($("achX")) { $("achX").click(); return true; }
+  if ($("writeBox")) { $("writeBox").remove(); return true; }
   if (!$("settings").hidden) { $("settings").hidden = true; return true; }
   if (!$("infoBox").hidden) { $("infoBox").hidden = true; return true; }
   if (openScreen) { closeScreens(); return true; }
@@ -26389,6 +26405,32 @@ const music = (() => {
   $("bRestore").hidden = !BR.store; // «Ripristina acquisti» (obbligatorio per Apple): solo nell'app
   $("bPrivacy").addEventListener("click", (e) => { e.stopPropagation(); const u = (window.GF_PRIVACY || "https://guidogalmozzi-stack.github.io/grande-filtro-prova/privacy.html") + "?lang=" + LANG; if (window.GF_OPEN_URL) window.GF_OPEN_URL(u); else window.open(u, "_blank"); /* nell'app il ponte apre il browser */ });
   $("bRestore").addEventListener("click", (e) => { e.stopPropagation(); restorePurchases(); });
+  /* «Scrivici» (1 gennaio 2027, richiesta di Guido): suggerimenti e problemi, anche anonimi. Il testo va al nostro server, che lo gira
+     all'email del gioco: con il messaggio non partono né l'email di chi scrive né il codice del telefono. Si vede solo se c'è l'indirizzo */
+  const MSG = typeof window.GF_MSG === "string" && window.GF_MSG ? window.GF_MSG : null;
+  $("bWrite").hidden = !MSG;
+  $("bWrite").addEventListener("click", (e) => {
+    e.stopPropagation(); $("settings").hidden = true; if ($("writeBox")) return;
+    const box = document.createElement("div"); box.className = "consent write"; box.id = "writeBox"; box.setAttribute("role", "dialog");
+    let draft = ""; try { draft = localStorage.getItem("gf-msg") || ""; } catch (er) {}
+    box.innerHTML = `<h3>${tr("Scrivici")}</h3><p>${tr("Suggerimenti, problemi, cose che non ti convincono: leggiamo tutto. Il messaggio è anonimo e non possiamo rispondere. Non scrivere dati personali.")}</p><textarea maxlength="2000" id="writeTxt" aria-label="${tr("Il tuo messaggio")}" placeholder="${tr("Il tuo messaggio")}"></textarea><div class="crow"><button type="button" class="buy" id="writeSend">${tr("Invia")}</button><button type="button" class="buy alt" id="writeX">${tr("Chiudi")}</button><span class="wst" id="writeSt" aria-live="polite"></span></div>`;
+    $("menuTitle").appendChild(box);
+    const t = $("writeTxt"), go = $("writeSend"), note = (x) => { $("writeSt").textContent = x; };
+    t.value = draft; go.disabled = t.value.trim().length < 3;
+    box.addEventListener("click", (ev) => ev.stopPropagation());
+    t.addEventListener("input", () => { go.disabled = t.value.trim().length < 3; try { localStorage.setItem("gf-msg", t.value); } catch (er) {} }); // la bozza non si perde
+    $("writeX").onclick = () => box.remove();
+    go.onclick = async () => {
+      go.disabled = true; note(tr("Invio…"));
+      let ok = false;
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 12000);
+      try { const r = await fetch(MSG, { method: "POST", body: JSON.stringify({ m: t.value.trim(), l: LANG, v: String(window.GF_BUILD || ""), app: window.GF_APP ? 1 : 0 }), signal: ac.signal }); ok = r.ok; } catch (er) {}
+      clearTimeout(tm);
+      if (!box.isConnected) { if (ok) try { localStorage.removeItem("gf-msg"); } catch (er) {} return; }
+      if (ok) { try { localStorage.removeItem("gf-msg"); } catch (er) {} t.value = ""; t.hidden = go.hidden = true; note(tr("Messaggio inviato. Grazie!")); }
+      else { go.disabled = false; note(tr("Invio non riuscito. Controlla la connessione e riprova.")); }
+    };
+  });
   $("settings").addEventListener("click", (e) => e.stopPropagation());
   document.addEventListener("click", () => { $("settings").hidden = true; });
   // i browser dei telefoni accettano l'avvio dell'audio solo al rilascio del dito: se la musica era stata accesa, riparte al primo tocco
