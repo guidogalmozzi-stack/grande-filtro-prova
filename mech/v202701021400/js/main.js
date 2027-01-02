@@ -218,12 +218,13 @@ function startMatch(level, saved) {
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides, stage: L.free ? 0 : +params.get('stage') || G.level + 1 }); // stage: prove, per avere tutte le funzioni a qualsiasi livello
     G.groups = gruppi.fresh();
-    rivals(L).forEach(({ tribe, skill, keen, sly, wise }, i) => {
+    rivals(L).forEach(({ tribe, skill, keen, sly, wise, plan }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         keen,
         sly,
         wise,
+        plan,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,
@@ -333,10 +334,8 @@ function setPaused(p) {
   show('pause', G.menuOpen && playing());
   show('pausebanner', p && !G.menuOpen && playing());
   $('hud').classList.toggle('paused', p && !G.menuOpen);
-  // in pausa: tasto verde con il triangolo, cornice dorata attorno al campo
-  $('pauseBtn').classList.toggle('green', p);
-  $('pauseBtn').setAttribute('aria-label', p ? 'Riprendi' : 'Pausa e menu');
-  $('pauseIco').setAttribute('href', p ? '#i-play' : '#i-pause');
+  // in pausa: cornice dorata attorno al campo. Il tasto apre sempre il menu; per ripartire c'è Riprendi nel riquadro
+  $('pauseBtn').classList.toggle('on', p);
   if (p) saveNow();
 }
 function openPause() {
@@ -660,8 +659,7 @@ $('guideSkip').addEventListener('click', () => {
 // ---------------------------------------------------------------- pulsanti del gioco
 $('pauseBtn').addEventListener('click', () => {
   snd.play('click');
-  if (G.paused) setPaused(false);
-  else openPause();
+  openPause();
 });
 $('bannerMenu').addEventListener('click', () => {
   snd.play('click');

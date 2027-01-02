@@ -155,7 +155,10 @@ export function sightOf(b) {
   return g ? Math.max(BUILDINGS[b.type].sight, g.range + SEE_MORE) : BUILDINGS[b.type].sight;
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
-export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
+// Le torrette non si costruiscono a ridosso del nemico: la distanza è la gittata massima di quel tipo, con tutti i
+// potenziamenti e dall'alto, così nessuna può arrivare a un edificio che c'era già.
+export const turretDist = (type) =>
+  Math.ceil(Math.max(...Object.keys(TURRET_UP[type]).map((k) => turretStats(type, [k, k]).gun.range)) + HIGH_RANGE - BUILDINGS[type].size / 2);
 export const SAVE_VERSION = 6;
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'officina', 'torretta', 'lanciamissili'];
 export const HARV = {
@@ -840,7 +843,7 @@ export class Sim {
       }
     }
     let near = false;
-    const foeDist = isTurret(type) ? TURRET_ENEMY_DIST : 4;
+    const foeDist = isTurret(type) ? turretDist(type) : 4;
     for (const b of this.buildings) {
       const dx = Math.max(b.gx - (gx + s), gx - (b.gx + b.size), 0),
         dy = Math.max(b.gy - (gy + s), gy - (b.gy + b.size), 0);
@@ -1532,7 +1535,21 @@ export class Sim {
     return Math.hypot(t.x - x, t.y - y) - t.r * 0.5;
   }
 
-  _findTarget(src, reach, mult) {
+  // l'edificio nemico più vicino fra quelli costruiti dopo la torre, se è a tiro
+  _intruder(b, reach) {
+    let best = null,
+      bd = 1e9;
+    for (const e of this.buildings) {
+      if (e.dead || e.id < b.id || !this.foes(e.team, b.team)) continue;
+      const d = this._distTo(b.x, b.y, e);
+      if (d < bd && d <= reach + this._rangeBonus(b, e) && this._sees(b.team, e) && this.canShoot(b, e)) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+  _findTarget(src, reach, mult, units) {
     const { team, x, y } = src,
       hi = !src.fly && this.high(x, y);
     let best = 0,
@@ -1548,6 +1565,7 @@ export class Sim {
         best = e.id;
       }
     }
+    if (units) return best;
     for (const e of this.buildings) {
       if (!this.foes(e.team, team)) continue;
       const range = reach + (hi && !this.high(e.x, e.y) ? HIGH_RANGE : 0),
@@ -2291,6 +2309,13 @@ export class Sim {
         const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
         if (t && t.isB) t = null;
+      }
+      // prima i robot; se non ce ne sono, l'edificio che il nemico ha costruito qui DOPO di lei. Su quelli che c'erano
+      // già non spara mai, nemmeno con più gittata: così una torretta non serve a demolire una base
+      if ((!t || t.isB) && (this.tick + b.id) % 5 === 0) {
+        const id = this._findTarget(b, gun.range, gun.mult, true),
+          u = id ? this.byId.get(id) : null;
+        t = u && !u.isB ? u : t || this._intruder(b, gun.range);
       }
       b.target = t ? t.id : 0;
       if (t) {
