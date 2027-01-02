@@ -218,12 +218,13 @@ function startMatch(level, saved) {
     const guided = !!L.tutorial && !params.has('noguide');
     sim = G.sim = new Sim({ seed, map: L.map, sides: L.sides, stage: L.free ? 0 : +params.get('stage') || G.level + 1 }); // stage: prove, per avere tutte le funzioni a qualsiasi livello
     G.groups = gruppi.fresh();
-    rivals(L).forEach(({ tribe, skill, keen, sly, wise }, i) => {
+    rivals(L).forEach(({ tribe, skill, keen, sly, wise, plan }, i) => {
       sim.ais[i + 1] = new AI(sim, i + 1, skill, seed + 3 + i * 17, {
         tribe,
         keen,
         sly,
         wise,
+        plan,
         hold: guided,
         tiny: !!L.tutorial,
         profile: tribeOf(tribe).adapt ? store.loadStyle() : null,
@@ -410,7 +411,7 @@ function gameEvents(events) {
         note('Officina pronta: scegli un robot danneggiato e tocca l’officina', { good: true, go, ms: 9000 });
       } else note(BUILDINGS[e.type].name + ' pronta', { good: true, go, key: 'built' + e.type });
     } else if (e.t === 'unit') {
-      const name = e.kind === 'harv' ? 'Raccoglitore' : designName(e.ch, e.wp);
+      const name = e.kind === 'harv' ? 'Raccoglitore' : designName(e.ch, e.wp, e.mods);
       note(name + ' pronto', { good: true, go: { x: e.x, y: e.y }, key: 'unit', ms: 3500 });
     } else if (e.t === 'fixed') {
       note('Riparazione finita', { good: true, go: { x: e.x, y: e.y }, key: 'fixed', ms: 3000 });

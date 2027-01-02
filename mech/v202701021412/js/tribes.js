@@ -101,7 +101,7 @@ export const TRIBES = {
     color: 0xff7ab8,
     tur: { torretta: 0.4, lanciamissili: 3 },
     tree: ['missili', 'medio', 'assedio', 'blindata'],
-    ends: ['balistico', 'meccanico'],
+    ends: ['balistico', 'bastione'],
     turUp: ['gittata'],
     mod(P) {
       P.labT *= 0.6;

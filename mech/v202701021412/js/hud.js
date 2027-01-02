@@ -11,6 +11,7 @@ import {
   TURRET_LV,
   fixCost,
   gunOf,
+  lookOf,
   turretStats,
   hqStats,
   hqNext,
@@ -23,7 +24,7 @@ import { WEAPON_COLORS } from './gfx.js';
 import { $, G, R, snd, ME, hooks, root, jump, ping, note, thumb, fmtTime, css, icon, GEM } from './app.js';
 
 // ---------------------------------------------------------------- testi
-export const designName = (ch, wp) => CHASSIS[ch].short + ' ' + WEAPONS[wp].name;
+export const designName = (ch, wp, mods) => CHASSIS[ch].short + ' ' + (lookOf(ch, wp, mods) === 'mine' ? 'Mine' : WEAPONS[wp].name);
 const B_DESC = {
   raffineria: 'Riceve il cobalto, fa i raccoglitori.',
   fabbrica: 'Costruisce i mech.',
@@ -121,13 +122,13 @@ function updateProd() {
   const bar = $('prodbar');
   const m = sim.modelOf(ME),
     D = sim.designNow(ME),
-    sig = (fabs.length ? 'f' : '') + (refs.length ? 'r' : '') + m.ch + m.wp + D.cost;
+    sig = (fabs.length ? 'f' : '') + (refs.length ? 'r' : '') + m.ch + lookOf(m.ch, m.wp, m.mods) + D.cost;
   if (sig !== prodSig) {
     prodSig = sig;
     let h = '';
     if (refs.length) h += card('harv', thumb('harv', ''), 'Raccoglitore', HARV.cost, '');
     // un solo modello di mech: quello scelto nei due alberi
-    if (fabs.length) h += card('mech', thumb('mech', m.ch, m.wp), designName(m.ch, m.wp), D.cost, css(WEAPON_COLORS[m.wp]));
+    if (fabs.length) h += card('mech', thumb('mech', m.ch, lookOf(m.ch, m.wp, m.mods)), designName(m.ch, m.wp, m.mods), D.cost, css(WEAPON_COLORS[m.wp]));
     if (sim.can('laboratorio')) h += '<div class="pbtn gold" id="treeBtn" aria-label="Alberi dei potenziamenti">' + icon('up') + '<div class="ring"><b></b></div><div class="name">Potenzia</div></div>';
     bar.innerHTML = h;
   }
@@ -210,7 +211,7 @@ export function produce(k) {
   const sim = G.sim,
     harv = k === 'harv';
   const m = sim.modelOf(ME),
-    name = harv ? 'Raccoglitore' : designName(m.ch, m.wp);
+    name = harv ? 'Raccoglitore' : designName(m.ch, m.wp, m.mods);
   const r = sim.cmd(ME, { c: harv ? 'harvester' : 'produce' });
   if (r.ok) {
     const n = queued(k);

@@ -214,6 +214,12 @@ function addWeapon(g, wp, d) {
       g.tube(0.075 * s, 0.56 * s, 8, { p: [0.4 * s, y, z], c: DARK });
       g.tube(0.11 * s, 0.14 * s, 8, { p: [0.66 * s, y, z], c: BLACK });
       g.tube(0.095 * s, 0.07 * s, 8, { p: [0.22 * s, y, z], c: 0xffa040 });
+    } else if (wp === 'mine') {
+      // cassone con le mine in fila e lo scivolo che le lascia cadere dietro
+      g.box(0.5 * s, 0.26 * s, 0.24 * s, { p: [-0.1 * s, y, z], c: DARK });
+      g.box(0.52 * s, 0.05 * s, 0.26 * s, { p: [-0.1 * s, y + 0.14 * s, z], team: 1 });
+      for (const k of [-0.26, -0.08, 0.1]) g.cyl(0.07 * s, 0.07 * s, 0.05 * s, 8, { p: [k * s, y + 0.19 * s, z], c: 0xffa040, glow: 0.7 });
+      g.box(0.3 * s, 0.05 * s, 0.2 * s, { p: [-0.44 * s, y - 0.16 * s, z], r: [0, 0, 0.5], c: STEEL });
     } else if (wp === 'lame') {
       // braccio con una lunga lama incandescente
       g.box(0.3 * s, 0.13 * s, 0.13 * s, { p: [0.06 * s, y, z], c: DARK });
@@ -728,6 +734,12 @@ export function crystalGeometry() {
   return g.build();
 }
 
+export function mineGeometry() {
+  const g = new GB();
+  g.cyl(0.17, 0.23, 0.09, 8, { p: [0, 0.05, 0], team: 1 });
+  g.cyl(0.07, 0.07, 0.05, 8, { p: [0, 0.12, 0], c: 0xffb040, glow: 1 });
+  return g.build();
+}
 export function projectileGeometry() {
   const g = new GB();
   g.cyl(0, 0.07, 0.16, 5, { p: [0.14, 0, 0], r: [0, 0, -Math.PI / 2], c: 0xffffff, glow: 1 });

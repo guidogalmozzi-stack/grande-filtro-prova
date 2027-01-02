@@ -1,6 +1,6 @@
 // Progetto Mech - disegno della scena con three.js (WebGL).
 import * as THREE from '../vendor/three.module.js';
-import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, gunOf, isTurret } from './sim.js';
+import { N, CHASSIS, BUILDINGS, HARV, HIGH_RANGE, WEAPONS, design, lookOf, gunOf, isTurret } from './sim.js';
 import { HQ_CLOAK } from './albero.js';
 import * as GFX from './gfx.js';
 import { Terrain, MARGIN, FLY, SEA_Y } from './terrain.js';
@@ -93,6 +93,8 @@ class Inst {
 }
 
 
+const MINE_S = new THREE.Vector3(1.3, 1.3, 1.3);
+const PIECES = [[-0.3, 0.5, 0], [0.05, 0.42, 0.42], [0.05, 0.42, -0.42], [0, 0.85, 0]];
 const MECH_M = Array.from({ length: 16 }, () => new THREE.Matrix4());
 const _mL = new THREE.Matrix4(),
   _mK = new THREE.Matrix4();
@@ -444,6 +446,7 @@ export class Renderer {
     this.eyes = this._eyeSprites();
     this.pProj = new Inst(sc, GFX.projectileGeometry(), fx, 64, false, false);
     this.pFlag = new Inst(sc, GFX.flagGeometry(), fx, 12);
+    this.pMine = new Inst(sc, GFX.mineGeometry(), fx, 300, false);
     this.crystalGeo = GFX.crystalGeometry();
     this.pCrystal = null;
     // detriti delle esplosioni
@@ -1529,6 +1532,21 @@ export class Renderer {
           this.flash(e.x, y + 0.3, e.y, 1.1 + e.r, C_FLASH, 0.12);
           break;
         }
+        case 'mine':
+          if (!this.seen(e.x, e.y)) break;
+          this.explosion(e.x, e.y, 0.35 + e.r * 0.3, 0.3);
+          if (this.onSound) this.onSound('mine', e.x, e.y);
+          break;
+        case 'merge': {
+          // i pezzi volano sul compagno che li raccoglie
+          if (!this.seen(e.x, e.y) && !this.seen(e.tx, e.ty)) break;
+          const y = this.groundY(e.tx, e.ty) + 0.8;
+          this.bolt(e.x, this.groundY(e.x, e.y) + 0.5, e.y, e.tx, y, e.ty, 0.8);
+          this.flash(e.tx, y, e.ty, 2, C_ARC, 0.25);
+          this.sparks(e.tx, y, e.ty, 10, C_SPARK, 3);
+          if (this.onSound) this.onSound('merge', e.tx, e.ty);
+          break;
+        }
         case 'impact': {
           if (!this.seen(e.x, e.y)) break;
           const tgt = sim.byId.get(e.tid);
@@ -1717,6 +1735,13 @@ export class Renderer {
           bob,
           y0 + hop * Math.max(0, FLY - y0 - 0.25),
         );
+        const big = u.parts > 1 ? u.r / CHASSIS[u.ch].r : 1;
+        if (big > 1) {
+          // componibile: cresce attorno ai piedi
+          _m2.makeScale(big, big, big);
+          _m2.setPosition(x * (1 - big), y0 * (1 - big), z * (1 - big));
+          for (const m of MECH_M) m.premultiply(_m2);
+        }
         if (u.wp === 'lame' && rs.swing > 0.95) rs.side = -rs.side;
         this.pHip[u.ch].add(MECH_M[0], col);
         if (d.legs)
@@ -1725,18 +1750,27 @@ export class Renderer {
             this.pShin.add(MECH_M[i + 1], col);
           }
         else for (let i = 0; i < wheelsOf(u.ch); i++) this.pWheel.add(MECH_M[8 + i], col);
-        this.upperPool(u.ch, u.wp).add(MECH_M[7], col);
+        const up = this.upperPool(u.ch, lookOf(u.ch, u.wp, u.mods));
+        up.add(MECH_M[7], col);
+        // i pezzi dei compagni caduti, montati addosso: dietro, a destra, a sinistra, in cima
+        for (let i = 0; i < Math.min(4, (u.parts || 1) - 1); i++) {
+          const [px, py, pz] = PIECES[i];
+          _m2.makeScale(0.55, 0.55, 0.55);
+          _m2.setPosition(px * d.s, py * d.s, pz * d.s);
+          _m3.multiplyMatrices(MECH_M[7], _m2);
+          up.add(_m3, col);
+        }
         if (adt > 0 && u.fixT > sim.tick - 3 && Math.random() < adt * 10) this.sparks(x, gy + d.h * 0.6, z, 2, C_SPARK, 2.5);
         const gr = this.groups && u.team === me ? this.groups[u.id] : undefined; // il gruppo si riconosce dal colore del cerchio
-        if (this.selection.has(u.id)) this._decal(x, z, d.s * 1.75, t * 0.6, gr === undefined ? C_SEL : C_GROUP[gr], 0.95, 0);
-        else if (gr !== undefined) this._decal(x, z, d.s * 1.5, 0, C_GROUP[gr], 0.42, 0);
+        if (this.selection.has(u.id)) this._decal(x, z, d.s * big * 1.75, t * 0.6, gr === undefined ? C_SEL : C_GROUP[gr], 0.95, 0);
+        else if (gr !== undefined) this._decal(x, z, d.s * big * 1.5, 0, C_GROUP[gr], 0.42, 0);
         // un solo robot selezionato: il cerchio mostra fin dove spara (le armi da contatto non ce l'hanno)
         if (this.selection.size === 1 && this.selection.has(u.id) && WEAPONS[u.wp].range > 2) {
           const reach = design(u.ch, u.wp, u.mods).W.range + (!u.fly && sim.high(u.x, u.y) ? HIGH_RANGE : 0);
           this._reach(x, z, reach, u.fly, C_SEL, 0.85);
         }
         if (u.hp < u.maxHp || this.selection.has(u.id))
-          this._bar(x, d.h + 0.35 + y0 - gy + hop * Math.max(0, FLY - y0 - 0.25), z, u.hp / u.maxHp, 30 * d.s, 0);
+          this._bar(x, d.h * big + 0.35 + y0 - gy + hop * Math.max(0, FLY - y0 - 0.25), z, u.hp / u.maxHp, 30 * d.s, 0);
       } else {
         if (adt > 0 && u.moving && vis && Math.random() < adt * 5)
           this.dust(x - Math.cos(rs.dir) * 0.5, z - Math.sin(rs.dir) * 0.5, 1, 0.45);
@@ -1938,6 +1972,15 @@ export class Renderer {
     }
 
     // ---- proiettili
+    // le proprie mine; quelle nemiche non si vedono mai
+    this.pMine.begin();
+    for (const m of sim.mines)
+      if (!sim.foes(m.team, me) || !this.fogEnabled) {
+        mBase(_m1, m.x, this.groundY(m.x, m.y), m.y, 0);
+        _m1.scale(MINE_S);
+        this.pMine.add(_m1, TEAM_LIN[m.team]);
+      }
+    this.pMine.end();
     this.pProj.begin();
     for (const p of sim.projectiles) {
       const x = p.px + (p.x - p.px) * alpha,

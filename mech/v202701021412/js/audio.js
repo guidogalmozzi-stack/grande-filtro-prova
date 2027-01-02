@@ -171,6 +171,14 @@ export class Sound {
       case 'hit':
         this._noise(0.12, 0.2 * vol, 1400, 200);
         break;
+      case 'mine':
+        this._noise(0.28, 0.4 * vol, 1500, 110);
+        this._tone('sine', 130, 40, 0.22, 0.3 * vol);
+        break;
+      case 'merge':
+        this._noise(0.14, 0.2 * vol, 3000, 700, 3, 'bandpass');
+        this._tone('square', 220, 440, 0.16, 0.08 * vol);
+        break;
       case 'boom':
         this._noise(0.5, 0.5 * vol, 1100, 70);
         this._tone('sine', 110, 32, 0.4, 0.4 * vol);

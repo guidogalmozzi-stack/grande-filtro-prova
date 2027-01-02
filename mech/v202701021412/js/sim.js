@@ -4,7 +4,7 @@
 
 import { N, buildMap, setSize, WOOD } from './maps.js';
 import { ALL, NEED, allows } from './passi.js';
-import { RESEARCH, HQ_UP, HQ_CLOAK, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
+import { RESEARCH, GONE, HQ_UP, HQ_CLOAK, TURRET_UP, TURRET_STEP, researchBlock, backOf, modelOf } from './albero.js';
 export { N, buildMap, setSize, RESEARCH };
 export const TICK = 0.05; // secondi per passo di simulazione
 export const CAP = 20; // limite di mech per squadra, uguale per tutte le basi
@@ -155,7 +155,10 @@ export function sightOf(b) {
   return g ? Math.max(BUILDINGS[b.type].sight, g.range + SEE_MORE) : BUILDINGS[b.type].sight;
 }
 export const SCOUT = { ch: 'leggero', wp: 'mitra' }; // il piccolo mech che ogni squadra ha dall'inizio
-export const TURRET_ENEMY_DIST = 13; // le torrette non si costruiscono a ridosso del nemico
+// Le torrette non si costruiscono a ridosso del nemico: la distanza è la gittata massima di quel tipo, con tutti i
+// potenziamenti e dall'alto, così nessuna può arrivare a un edificio che c'era già.
+export const turretDist = (type) =>
+  Math.ceil(Math.max(...Object.keys(TURRET_UP[type]).map((k) => turretStats(type, [k, k]).gun.range)) + HIGH_RANGE - BUILDINGS[type].size / 2);
 export const SAVE_VERSION = 6;
 export const B_KEYS = ['raffineria', 'fabbrica', 'laboratorio', 'officina', 'torretta', 'lanciamissili'];
 export const HARV = {
@@ -202,7 +205,8 @@ export function design(ch, wp, mods = []) {
     speed = C.speed * (W.run || 1),
     cost = C.cost + W.cost,
     mob = C.mob || 0,
-    regen = 0;
+    regen = 0,
+    merge = false;
   // il lanciamissili pesa: su un telaio leggero toglie velocità e colpi
   if (wp === 'missili' && C.armor === 0) {
     speed *= 0.82;
@@ -223,14 +227,34 @@ export function design(ch, wp, mods = []) {
     if (f.chain) W.chain = f.chain;
     if (f.dash) W.dash = true;
     if (f.slow) W.slow = f.slow;
+    if (f.mine) {
+      // niente lame: le mine prendono tutti i telai a terra, mai chi vola
+      if (!W.mine) {
+        W.mult = MINE_MULT.slice();
+        if (C.fly) W.dmg *= 0.42; // dall'alto si semina senza rischiare: cariche più leggere
+      }
+      W.mine = f.mine;
+    }
+    merge = merge || !!f.merge;
     regen = f.regen || regen;
     for (const a in f.vs || {}) W.mult[a] *= f.vs[a];
   }
-  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, mob, regen, W };
+  d = { cost, time: 3 + cost / 14, hp: Math.round(hp), speed, mob, regen, merge, W };
   memoD.set(key, d);
   return d;
 }
+// Mine: quanto fanno a leggeri, medi, pesanti, edifici e volanti; chi sta accanto a quella che scoppia prende MINE_NEAR
+export const MINE_MULT = [1, 1.1, 1.1, 0.75, 0];
+export const MINE_NEAR = 0.5;
+// Componibili: quanto vale un robot fatto di n pezzi. Due valgono 1,5; ogni pezzo in più aggiunge un po' meno, fino a
+// venti che valgono dieci. Un esercito di k robot rende come un robot solo con vita x attacco = k(k+1)/2 (i suoi robot
+// cadono uno alla volta): da qui il moltiplicatore, uguale per vita e attacco.
+export const strength = (n) => 1 + (n - 1) * 0.5 - ((n - 1) * (n - 2) * (0.5 / 9.5)) / 36;
+export const mergeK = (n) => Math.sqrt((strength(n) * (strength(n) + 1)) / 2);
+export const MERGE_R = 7; // fin dove arrivano i pezzi
 export const designCost = (ch, wp, mods) => design(ch, wp, mods).cost;
+// l'aspetto dell'arma: chi semina mine porta un cassone al posto delle lame
+export const lookOf = (ch, wp, mods) => (design(ch, wp, mods).W.mine ? 'mine' : wp);
 export const weaponOf = (u) => design(u.ch, u.wp, u.mods).W;
 export const costOf = (u) => design(u.ch, u.wp, u.mods).cost;
 
@@ -332,6 +356,7 @@ export class Sim {
     this.units = [];
     this.buildings = [];
     this.projectiles = [];
+    this.mines = []; // mine a terra: {id, team, src, x, y, dmg, mult, r}
     this.byId = new Map();
     this.nextId = 1;
     this.events = [];
@@ -439,6 +464,7 @@ export class Sim {
       units: this.units,
       buildings: this.buildings,
       projectiles: this.projectiles,
+      mines: this.mines,
       ais: this.ais.map((a) => (a && a.save ? a.save() : null)),
     };
   }
@@ -492,6 +518,20 @@ export class Sim {
         if (b.maxHp !== L.hp) [b.hp, b.maxHp] = [(b.hp / b.maxHp) * L.hp, L.hp];
       }
     this.projectiles = copy(d.projectiles);
+    this.mines = copy(d.mines || []);
+    // scelte dell'albero che non ci sono più
+    const now = (L) => [...new Set(L.map((k) => GONE[k] || k))];
+    for (const u of this.units)
+      if (u.mods && u.mods.some((k) => GONE[k])) {
+        u.mods = now(u.mods);
+        const D = design(u.ch, u.wp, u.mods);
+        [u.hp, u.maxHp, u.speed] = [(u.hp / u.maxHp) * D.hp, D.hp, D.speed];
+      }
+    for (const T of this.teams) for (const k of Object.keys(T.tech)) if (GONE[k]) { delete T.tech[k]; T.tech[GONE[k]] = true; }
+    for (const b of this.buildings) {
+      if (b.res && GONE[b.res.key]) b.res.key = GONE[b.res.key];
+      for (const q of b.queue || []) if (q.mods) q.mods = now(q.mods);
+    }
     for (const u of this.units) this.byId.set(u.id, u);
     for (const b of this.buildings) {
       this.byId.set(b.id, b);
@@ -840,7 +880,7 @@ export class Sim {
       }
     }
     let near = false;
-    const foeDist = isTurret(type) ? TURRET_ENEMY_DIST : 4;
+    const foeDist = isTurret(type) ? turretDist(type) : 4;
     for (const b of this.buildings) {
       const dx = Math.max(b.gx - (gx + s), gx - (b.gx + b.size), 0),
         dy = Math.max(b.gy - (gy + s), gy - (b.gy + b.size), 0);
@@ -965,7 +1005,8 @@ export class Sim {
     return n;
   }
   capUsed(team) {
-    let n = this.mechCount(team);
+    let n = 0;
+    for (const u of this.units) if (u.team === team && u.kind === 'mech') n += u.parts || 1; // i pezzi montati contano ancora
     for (const b of this.buildings) if (b.team === team) for (const q of b.queue) if (q.kind === 'mech') n++;
     return n;
   }
@@ -1532,7 +1573,21 @@ export class Sim {
     return Math.hypot(t.x - x, t.y - y) - t.r * 0.5;
   }
 
-  _findTarget(src, reach, mult) {
+  // l'edificio nemico più vicino fra quelli costruiti dopo la torre, se è a tiro
+  _intruder(b, reach) {
+    let best = null,
+      bd = 1e9;
+    for (const e of this.buildings) {
+      if (e.dead || e.id < b.id || !this.foes(e.team, b.team)) continue;
+      const d = this._distTo(b.x, b.y, e);
+      if (d < bd && d <= reach + this._rangeBonus(b, e) && this._sees(b.team, e) && this.canShoot(b, e)) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+  _findTarget(src, reach, mult, units) {
     const { team, x, y } = src,
       hi = !src.fly && this.high(x, y);
     let best = 0,
@@ -1548,6 +1603,7 @@ export class Sim {
         best = e.id;
       }
     }
+    if (units) return best;
     for (const e of this.buildings) {
       if (!this.foes(e.team, team)) continue;
       const range = reach + (hi && !this.high(e.x, e.y) ? HIGH_RANGE : 0),
@@ -1602,6 +1658,7 @@ export class Sim {
         if (t.kind === 'mech') {
           S.kills++;
           V.lost++;
+          if (design(t.ch, t.wp, t.mods).merge) this._merge(t);
         } else if (this.ais[t.team]) this.ais[t.team].lostHarvester?.(t);
         this.ev({
           t: 'die',
@@ -1617,6 +1674,57 @@ export class Sim {
         this.byId.delete(t.id);
       }
     }
+  }
+
+  // I pezzi di chi cade si montano sul compagno componibile più vicino, che cresce; se era già un gigante passa tutto.
+  _merge(t) {
+    let best = null,
+      bd = MERGE_R;
+    for (const u of this.units) {
+      if (u.dead || u.team !== t.team || u.kind !== 'mech' || !design(u.ch, u.wp, u.mods).merge) continue;
+      const d = Math.hypot(u.x - t.x, u.y - t.y);
+      if (d < bd) {
+        bd = d;
+        best = u;
+      }
+    }
+    if (!best) return;
+    best.parts = Math.min(CAP, (best.parts || 1) + (t.parts || 1));
+    const D = design(best.ch, best.wp, best.mods),
+      hp = Math.round(D.hp * mergeK(best.parts));
+    best.hp += hp - best.maxHp;
+    best.maxHp = hp;
+    best.amp = mergeK(best.parts);
+    best.r = CHASSIS[best.ch].r * Math.min(2.2, Math.sqrt(best.amp));
+    this.ev({ t: 'merge', team: t.team, id: best.id, x: t.x, y: t.y, tx: best.x, ty: best.y, parts: best.parts });
+  }
+  // Mine: chi ne è armato ne lascia una a ogni tratto di strada, mai da fermo. Oltre il massimo sparisce la più vecchia;
+  // caduto il robot si spengono. Il nemico non le vede; scoppiano quando un suo mezzo a terra ci passa sopra.
+  _mines() {
+    for (const u of this.units) {
+      if (u.dead || u.kind !== 'mech' || !u.moving) continue;
+      const W = weaponOf(u);
+      if (!W.mine) continue;
+      u.trail = (u.trail || 0) + Math.min(1, Math.hypot(u.x - u.px, u.y - u.py));
+      if (u.trail < W.mine.step) continue;
+      u.trail = 0;
+      const own = this.mines.filter((m) => m.src === u.id);
+      if (own.length >= W.mine.max) own[0].dead = true;
+      this.mines.push({ id: this.nextId++, team: u.team, src: u.id, x: u.px, y: u.py, dmg: W.dmg * (u.amp || 1), mult: W.mult, r: W.mine.r });
+    }
+    for (const m of this.mines) {
+      const s = this.byId.get(m.src);
+      if (!s || s.dead) m.dead = true;
+      if (m.dead) continue;
+      const hit = this.units.find((e) => !e.dead && !e.fly && this.foes(e.team, m.team) && Math.hypot(e.x - m.x, e.y - m.y) < e.r + 0.3);
+      if (!hit) continue;
+      m.dead = true;
+      this.ev({ t: 'mine', x: m.x, y: m.y, r: m.r, team: m.team });
+      for (const e of this.units)
+        if (!e.dead && !e.fly && this.foes(e.team, m.team) && Math.hypot(e.x - m.x, e.y - m.y) < m.r + e.r * 0.5)
+          this._damage(e, m.dmg * m.mult[e.armor] * (e === hit ? 1 : MINE_NEAR), m.team, m.src);
+    }
+    if (this.mines.some((m) => m.dead)) this.mines = this.mines.filter((m) => !m.dead);
   }
 
   // Il bottino: metà di quanto lo sconfitto aveva speso per la base (edifici, potenziamenti, ricerche), diviso fra chi ha
@@ -1664,6 +1772,14 @@ export class Sim {
   _fire(src, t, W, wpKey, team) {
     src.cd = W.cd;
     src.lastShot = this.time;
+    if (W.mine) {
+      // contro un edificio la mina scoppia appena lasciata
+      const x = Math.min(t.gx + t.size, Math.max(t.gx, src.x)),
+        y = Math.min(t.gy + t.size, Math.max(t.gy, src.y));
+      this.ev({ t: 'mine', x, y, r: W.mine.r, team });
+      this._damage(t, W.dmg * W.mult[3], team, src.id);
+      return;
+    }
     const m = W.mult[t.armor],
       dmg = W.dmg * (W.near && !src.isB && this._distTo(src.x, src.y, t) < W.near[0] ? W.near[1] : 1) * this._shield(t, src.x, src.y);
     if (W.speed > 0) {
@@ -1816,11 +1932,11 @@ export class Sim {
     if (t) {
       const d = this._distTo(u.x, u.y, t);
       const vis = this._sees(u.team, t);
-      if (d <= W.range + this._rangeBonus(u, t) && vis && this.canShoot(u, t)) {
+      if ((!W.mine || t.isB) && d <= W.range + this._rangeBonus(u, t) && vis && this.canShoot(u, t)) {
         inRange = true;
         const want = Math.atan2(t.y - u.y, t.x - u.x);
         u.aim = turnTo(u.aim, want, 7 * dt);
-        if (u.cd <= 0 && Math.abs(angDiff(want, u.aim)) < 0.25) this._fire(u, t, W, u.wp, u.team);
+        if (u.cd <= 0 && Math.abs(angDiff(want, u.aim)) < 0.25) this._fire(u, t, u.amp ? { ...W, dmg: W.dmg * u.amp } : W, u.wp, u.team);
       }
     }
     if (!inRange || !t) {
@@ -1863,6 +1979,22 @@ export class Sim {
       }
       // insegui il bersaglio (da fermo solo entro un certo raggio dal posto assegnato)
       const leash = ord.type === 'idle' ? Math.hypot(u.x - ord.x, u.y - ord.y) < 9 : true;
+      if (leash && W.mine && !t.isB) {
+        // ci passa in mezzo e prosegue, poi torna indietro: le mine restano sotto il nemico
+        if (u.pathFor !== 3 || !u.path || u.pi >= u.path.length || this.tick - u.pathT > 60) {
+          const dx = t.x - u.x,
+            dy = t.y - u.y,
+            d = Math.hypot(dx, dy) || 1,
+            to = [Math.min(N - 1, Math.max(1, t.x + (dx / d) * 3)), Math.min(N - 1, Math.max(1, t.y + (dy / d) * 3))],
+            g = u.fly ? to : this.nearestFree(...to);
+          u.path = this._path(u, g[0], g[1]);
+          u.pi = 0;
+          u.pathFor = 3;
+          u.pathT = this.tick;
+        }
+        this._moveAlong(u, dt);
+        return;
+      }
       if (leash) {
         if (u.pathFor !== 2 || this.tick - u.pathT > 14 || !u.path || u.pi >= u.path.length) {
           let gx = t.x,
@@ -2252,6 +2384,7 @@ export class Sim {
             kind: 'mech',
             ch: q.ch,
             wp: q.wp,
+            mods: q.mods,
           });
         } else {
           const u = this._spawnHarvester(b);
@@ -2291,6 +2424,13 @@ export class Sim {
         const id = this._findTarget(b, gun.range, gun.mult);
         t = id ? this.byId.get(id) : null;
         if (t && t.isB) t = null;
+      }
+      // prima i robot; se non ce ne sono, l'edificio che il nemico ha costruito qui DOPO di lei. Su quelli che c'erano
+      // già non spara mai, nemmeno con più gittata: così una torretta non serve a demolire una base
+      if ((!t || t.isB) && (this.tick + b.id) % 5 === 0) {
+        const id = this._findTarget(b, gun.range, gun.mult, true),
+          u = id ? this.byId.get(id) : null;
+        t = u && !u.isB ? u : t || this._intruder(b, gun.range);
       }
       b.target = t ? t.id : 0;
       if (t) {
@@ -2545,6 +2685,7 @@ export class Sim {
       if (u.kind === 'mech') this._tickMech(u, dt);
       else this._tickHarv(u, dt);
     }
+    this._mines();
     // i mech si spingono leggermente per non sovrapporsi (i raccoglitori no: così non si incastrano mai)
     const us = this.units;
     for (let i = 0; i < us.length; i++) {

@@ -6,6 +6,7 @@
 //   g: 'a' arma, 'v' telaio; up: ramo da cui parte una specializzazione
 //   effetti (fx): hp, speed, dmg, cd (moltiplicatori), cost, range (in più), splash [raggio, quota], vs {classe: moltiplicatore},
 //   regen (quota di vita al secondo quando non lo colpiscono), slow [velocità rimasta, secondi] a chi viene colpito,
+//   mine {max, step, r} (niente lame: semina mine mentre si muove; vedi _mines in sim.js), merge (chi cade si monta sul compagno vicino: vedi strength),
 //   chain [distanza, quota, rimbalzi], dash (scatto finale), mob (dove passa: vedi MOB in sim.js)
 
 const main = (g, name, cost, time, pro, con) => ({ g, step: 1, up: '', name, cost, time, pro, con, fx: {} });
@@ -19,8 +20,9 @@ export const RESEARCH = {
   laser: main('a', 'Laser', 150, 22, ['Fuoco continuo, senza pause', 'Forte contro i telai medi'], ['Debole contro pesanti ed edifici']),
   cannone: main('a', 'Cannone', 150, 22, ['Molto più danno a edifici e pesanti'], ['Spara lento', 'Rende poco contro i leggeri']),
   missili: main('a', 'Missili', 150, 22, ['Colpiscono per primi, da lontano'], ['Da vicino fanno pochissimo danno', 'Pesano: telaio leggero e da corsa rallentano']),
-  balzo: tip('lame', 'Balzo', 200, 28, { dash: true, cost: 25 }, ['Copre l’ultimo tratto con uno scatto'], ['Un bersaglio alla volta']),
-  falce: tip('lame', 'Falce', 200, 28, { splash: [1.3, 0.24], cd: 1.22, cost: 25 }, ['Ogni colpo prende tutti i vicini'], ['Colpisce più piano']),
+  // il Balzo ha preso in parte anche il colpo largo della vecchia Falce: al suo posto ci sono le mine
+  balzo: tip('lame', 'Balzo', 200, 28, { dash: true, splash: [1.2, 0.15], cost: 25 }, ['Scatta sul nemico e ferisce un po’ anche chi gli sta accanto'], ['Deve arrivare a contatto']),
+  mine: tip('lame', 'Mine', 200, 28, { mine: { max: 8, step: 1.5, r: 1.5 }, dmg: 1.85, cost: 25 }, ['Semina mine invisibili mentre si muove', 'Contro gli edifici esplodono a contatto'], ['Non ha più lame: da fermo non fa niente', 'Inutile contro chi vola']),
   rotanti: tip('supermitra', 'Rotanti', 200, 28, { cd: 0.68, cost: 25 }, ['Frequenza di fuoco massima'], ['Gittata sempre corta']),
   canna: tip('supermitra', 'Canna lunga', 200, 28, { range: 1.8, dmg: 1.12, cost: 25 }, ['La raffica del mitra, ma da più lontano'], ['Meno danno delle rotanti']),
   raggio: tip('laser', 'Raggio lungo', 200, 28, { range: 1.8, dmg: 1.25, cost: 25 }, ['Colpisce da più lontano'], ['Un bersaglio alla volta']),
@@ -48,8 +50,8 @@ export const RESEARCH = {
   // ---- arma, terzo passo
   uncini: end('balzo', 'Uncini', { dmg: 1.4, slow: [0.45, 1.6], cost: 35 }, 'Chi viene colpito quasi non riesce più a scappare', 'Il danno sale di poco'),
   dilania: end('balzo', 'Dilania', { dmg: 1.35, cost: 45 }, 'Il colpo più forte di tutti', 'Serve sempre il contatto'),
-  vortice: end('falce', 'Vortice', { splash: [1.8, 0.35], cost: 45 }, 'Falcia interi gruppi in un colpo', 'Contro un nemico solo non cambia nulla'),
-  seghe: end('falce', 'Seghe', { cd: 0.64, cost: 45 }, 'Colpi molto più rapidi', 'L’area resta la stessa'),
+  campo: end('mine', 'Campo minato', { mine: { max: 14, step: 1, r: 1.5 }, cost: 45 }, 'Quasi il doppio delle mine, e più fitte', 'Ogni mina fa lo stesso danno'),
+  cariche: end('mine', 'Cariche pesanti', { mine: { max: 8, step: 1.5, r: 2 }, dmg: 1.25, vs: { 3: 1.45 }, cost: 45 }, 'Esplosioni più larghe e più forti, soprattutto sugli edifici', 'Le mine restano otto'),
   tempesta: end('rotanti', 'Tempesta', { cd: 0.63, cost: 45 }, 'Un muro di proiettili', 'Bisogna restare vicini'),
   perforanti: end('rotanti', 'Nucleo duro', { dmg: 1.35, vs: { 2: 1.6, 3: 1.6 }, cost: 40 }, 'Buca finalmente pesanti ed edifici', 'Contro i leggeri cambia poco'),
   tiratore: end('canna', 'Tiratore', { range: 1.6, dmg: 1.08, speed: 0.9, cost: 45 }, 'La raffica più lunga del gioco', 'Danno modesto, robot più lento'),
@@ -77,8 +79,8 @@ export const RESEARCH = {
   alveare: end('sciame', 'Alveare', { hp: 1.3, regen: 0.02, cost: 20 }, 'Si riparano da soli lontano dagli spari', 'Un po’ più cari'),
   incursore: end('assalto', 'Incursore', { speed: 1.2, hp: 1.15, cost: 40 }, 'Colpisce e se ne va prima della risposta', 'Corazza media'),
   ariete: end('assalto', 'Ariete', { hp: 1.28, cost: 45 }, 'Sfonda le difese restando veloce', 'Non diventa più veloce'),
-  bastione: end('blindata', 'Bastione', { hp: 1.55, speed: 0.94, cost: 50 }, 'Un muro che cammina', 'Ancora un po’ più lento'),
-  meccanico: end('blindata', 'Meccanico', { hp: 1.32, regen: 0.02, cost: 45 }, 'Si ripara da solo lontano dagli spari', 'In battaglia cambia poco'),
+  bastione: end('blindata', 'Bastione', { hp: 1.48, speed: 0.95, regen: 0.01, cost: 50 }, 'Un muro che cammina, e si ripara piano lontano dagli spari', 'Ancora un po’ più lento'),
+  componibile: end('blindata', 'Componibile', { hp: 0.98, merge: true, cost: 55 }, 'Chi cade si monta sul compagno vicino e lo rende più forte', 'Chi cade da solo, senza compagni vicini, è perso'),
   colosso: end('fortezza', 'Colosso', { hp: 1.5, speed: 0.92, cost: 85 }, 'Nessuno regge più colpi', 'Il più caro e il più lento', 420, 50),
   reattore: end('fortezza', 'Reattore', { hp: 1.25, speed: 1.18, regen: 0.015, cost: 70 }, 'Si ripara da solo e cammina di più', 'Molto caro', 420, 50),
   panzer: end('motori', 'Panzer', { hp: 1.38, cost: 65 }, 'Corazza enorme al passo dei medi', 'Molto caro'),
@@ -88,6 +90,8 @@ export const RESEARCH = {
   incrociatore: end('bombardiere', 'Incrociatore', { hp: 1.24, cost: 65 }, 'Il volante più resistente', 'Lento e carissimo'),
   vento: end('bombardiere', 'Vento di coda', { speed: 1.3, hp: 1.12, cost: 50 }, 'Bombardiere che tiene il passo', 'Corazza quasi uguale'),
 };
+// scelte che non ci sono più: nelle partite salvate diventano la più simile
+export const GONE = { falce: 'balzo', vortice: 'dilania', seghe: 'dilania', meccanico: 'bastione' };
 export const RKEYS = Object.keys(RESEARCH);
 for (const k of RKEYS) if (RESEARCH[k].up) RESEARCH[k].g = RESEARCH[RESEARCH[k].up].g;
 export const ROOT = { a: 'mitra', v: 'leggero' }; // il centro dei due alberi

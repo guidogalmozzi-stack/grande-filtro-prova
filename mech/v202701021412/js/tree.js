@@ -125,15 +125,15 @@ const S = {
   acqua: L('M-9-4Q-6-8-3-4T3-4 9-4M-9 3Q-6-1-3 3T3 3 9 3', 2.6),
   monte: '<path d="M-10 8-3-8 1-1 4-5 10 8z"/>',
   prezzo: C(-5, 4, 4) + C(5, 4, 4) + C(0, -5, 4),
-  sega: C(0, 0, 4) + L('M0-9V-5M0 9V5M-9 0H-5M9 0H5M-6-6-4-4M6 6 4 4M-6 6-4 4M6-6 4-4', 3.4),
+
 };
 const SIGN = {
-  balzo: 'scatto', falce: 'area', rotanti: 'cadenza', canna: 'gittata', raggio: 'gittata', elettrico: 'salti', perforante: 'danno', esplosivo: 'area', assedio: 'torre', grappolo: 'area',
-  uncini: 'gancio', dilania: 'danno', vortice: 'area', seghe: 'sega', tempesta: 'cadenza', perforanti: 'torre', tiratore: 'gittata', gemelle: 'cadenza', prisma: 'gittata', fusione: 'danno',
+  balzo: 'scatto', mine: 'area', rotanti: 'cadenza', canna: 'gittata', raggio: 'gittata', elettrico: 'salti', perforante: 'danno', esplosivo: 'area', assedio: 'torre', grappolo: 'area',
+  uncini: 'gancio', dilania: 'danno', campo: 'area', cariche: 'torre', tempesta: 'cadenza', perforanti: 'torre', tiratore: 'gittata', gemelle: 'cadenza', prisma: 'gittata', fusione: 'danno',
   fulmine: 'fulmine', scossa: 'gancio', uranio: 'danno', obice: 'gittata', onda: 'area', automatico: 'cadenza', balistico: 'gittata', bunker: 'torre', tappeto: 'area', salva: 'cadenza',
   anfibie: 'acqua', ragno: 'monte', turbo: 'ali', sciame: 'prezzo', assalto: 'ali', blindata: 'corazza', fortezza: 'corazza', motori: 'ali', caccia: 'ali', bombardiere: 'corazza',
   granchio: 'corazza', abissale: 'acqua', tarantola: 'corazza', saltatore: 'scatto', razzo: 'ali', composito: 'corazza', locuste: 'prezzo', alveare: 'ripara', incursore: 'ali', ariete: 'corazza',
-  bastione: 'corazza', meccanico: 'ripara', colosso: 'corazza', reattore: 'ripara', panzer: 'corazza', turbina: 'ali', fantasma: 'ali', intercettore: 'corazza', incrociatore: 'corazza', vento: 'ali',
+  bastione: 'corazza', componibile: 'prezzo', colosso: 'corazza', reattore: 'ripara', panzer: 'corazza', turbina: 'ali', fantasma: 'ali', intercettore: 'corazza', incrociatore: 'corazza', vento: 'ali',
 };
 const full = () => G.sim.can('albero');
 function layout(W, H) {
@@ -279,6 +279,7 @@ export function renderTree() {
     (arm || hit ? '<div class="vs">' + AGAINST.map((n, i) => cell(n, dps(N0, i), dps(W, i))).join('') + '</div>' : '') +
     row(arm, 'Gittata', N0.range, W.range, 0.05, 14, 1) +
     row(arm && mine, 'Colpi/s', 1 / N0.cd, 1 / W.cd, 0.05, 14, 1) +
+    (W.mine ? row(true, 'Mine', N0.mine ? N0.mine.max : 0, W.mine.max, 0.5, 16, 0) : '') +
     row(false, 'Area', N0.splash ? N0.splash[0] : 0, W.splash ? W.splash[0] : 0, 0.05, 4, 1) +
     row(!arm, 'Corazza', now.hp, M.D.hp, 0.5, 900, 0) +
     row(!arm, 'Velocità', now.speed, M.D.speed, 0.05, 5.6, 1) +
